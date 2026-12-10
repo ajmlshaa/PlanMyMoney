@@ -189,9 +189,10 @@ export function App() {
       <div className="w-full max-w-md min-w-0 min-h-screen flex flex-col relative overflow-x-hidden">
         {/* Header */}
         <header
-          className="sticky top-0 z-30 w-full px-3.5 pt-3 pb-2.5 border-b backdrop-blur-md no-print"
+          className="sticky top-0 z-30 w-full px-3.5 pb-2.5 border-b backdrop-blur-md no-print"
           style={{
-            background: 'color-mix(in srgb, var(--bg) 88%, transparent)',
+            paddingTop: 'max(12px, env(safe-area-inset-top))',
+            background: 'color-mix(in srgb, var(--bg) 90%, transparent)',
             borderColor: 'var(--border)'
           }}
         >
@@ -199,14 +200,14 @@ export function App() {
             <button
               type="button"
               onClick={() => setActiveView('dashboard')}
-              className="flex items-center gap-2 text-left cursor-pointer min-w-0"
+              className="flex items-center gap-2.5 text-left cursor-pointer min-w-0"
             >
-              <img src="/icon.svg" alt="Plan My Money" className="w-8 h-8 rounded-xl shrink-0" />
+              <img src="/icon.svg" alt="Plan My Money" className="w-9 h-9 rounded-xl shrink-0" />
               <div className="min-w-0">
-                <div className="text-[13.5px] font-extrabold tracking-tight leading-tight truncate">
+                <div className="text-[15.5px] font-extrabold tracking-tight leading-tight truncate">
                   Plan My Money
                 </div>
-                <div className="text-[10px] truncate" style={{ color: 'var(--muted)' }}>
+                <div className="text-[11px] truncate" style={{ color: 'var(--muted)' }}>
                   {currency === 'BHD' ? 'Bahrain · BHD' : 'India · INR'}
                 </div>
               </div>
@@ -215,13 +216,13 @@ export function App() {
             <div className="flex items-center gap-1.5 shrink-0">
               {/* Isolated Workspace Switcher */}
               <div
-                className="flex p-0.5 rounded-full border text-[10px] font-bold"
+                className="flex p-0.5 rounded-full border text-[11px] font-bold"
                 style={{ background: 'var(--surface)', borderColor: 'var(--border-strong)' }}
               >
                 <button
                   type="button"
                   onClick={() => switchCurrency('INR')}
-                  className="px-2 py-1 rounded-full transition cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1 rounded-full transition cursor-pointer whitespace-nowrap"
                   style={{
                     background: currency === 'INR' ? 'var(--accent)' : 'transparent',
                     color: currency === 'INR' ? 'var(--accent-fg)' : 'var(--muted)'
@@ -232,7 +233,7 @@ export function App() {
                 <button
                   type="button"
                   onClick={() => switchCurrency('BHD')}
-                  className="px-2 py-1 rounded-full transition cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1 rounded-full transition cursor-pointer whitespace-nowrap"
                   style={{
                     background: currency === 'BHD' ? 'var(--accent)' : 'transparent',
                     color: currency === 'BHD' ? 'var(--accent-fg)' : 'var(--muted)'
@@ -250,7 +251,7 @@ export function App() {
                     theme: prev.theme === 'dark' ? 'light' : 'dark'
                   }))
                 }
-                className="w-7 h-7 rounded-full border flex items-center justify-center cursor-pointer shrink-0"
+                className="w-8 h-8 rounded-full border flex items-center justify-center cursor-pointer shrink-0"
                 style={{
                   background: 'var(--surface)',
                   borderColor: 'var(--border)',
@@ -258,7 +259,7 @@ export function App() {
                 }}
                 title="Toggle light/dark mode"
               >
-                {state.theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+                {state.theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
               </button>
             </div>
           </div>
@@ -272,7 +273,7 @@ export function App() {
                   key={t.id}
                   type="button"
                   onClick={() => setActiveView(t.id)}
-                  className="px-2.5 py-1.5 rounded-lg text-[10.5px] font-bold whitespace-nowrap border transition cursor-pointer shrink-0"
+                  className="px-3 py-1.5 rounded-lg text-[11.5px] font-bold whitespace-nowrap border transition cursor-pointer shrink-0"
                   style={{
                     background: isActive ? 'rgba(34, 197, 94, 0.16)' : 'var(--surface)',
                     color: isActive ? 'var(--accent-bright)' : 'var(--muted)',
@@ -493,9 +494,10 @@ export function App() {
 
         {/* Fixed Bottom Navigation */}
         <nav
-          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 grid grid-cols-6 border-t px-1 pt-2 pb-2.5 backdrop-blur-md no-print"
+          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 grid grid-cols-6 border-t px-1 pt-2.5 backdrop-blur-md no-print"
           style={{
-            background: 'color-mix(in srgb, var(--surface) 94%, transparent)',
+            paddingBottom: 'max(10px, env(safe-area-inset-bottom))',
+            background: 'color-mix(in srgb, var(--surface) 95%, transparent)',
             borderColor: 'var(--border)'
           }}
         >
@@ -507,11 +509,11 @@ export function App() {
                 key={t.id}
                 type="button"
                 onClick={() => setActiveView(t.id)}
-                className="flex flex-col items-center justify-center gap-0.5 cursor-pointer transition"
+                className="flex flex-col items-center justify-center gap-1 cursor-pointer transition"
                 style={{ color: isActive ? 'var(--accent-bright)' : 'var(--muted)' }}
               >
-                <Icon size={17} />
-                <span className={`text-[9.5px] ${isActive ? 'font-extrabold' : 'font-semibold'}`}>
+                <Icon size={19} />
+                <span className={`text-[10.5px] ${isActive ? 'font-extrabold' : 'font-semibold'}`}>
                   {t.label}
                 </span>
               </button>
