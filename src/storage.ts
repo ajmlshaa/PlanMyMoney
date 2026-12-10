@@ -18,6 +18,8 @@ export function loadAppState(): AppState {
       activeWorkspace: parsed.activeWorkspace === 'BHD' ? 'BHD' : 'INR',
       theme: parsed.theme === 'light' ? 'light' : 'dark',
       lastBackupAt: parsed.lastBackupAt ?? null,
+      notificationsEnabled: parsed.notificationsEnabled ?? true,
+      reminderHour: typeof parsed.reminderHour === 'number' ? parsed.reminderHour : 9,
       workspaces: {
         INR: { ...createEmptyWorkspace(), ...parsed.workspaces.INR },
         BHD: { ...createEmptyWorkspace(), ...parsed.workspaces.BHD }
@@ -51,6 +53,8 @@ export function parseBackupJson(jsonText: string): AppState | null {
       activeWorkspace: parsed.activeWorkspace === 'BHD' ? 'BHD' : 'INR',
       theme: parsed.theme === 'light' ? 'light' : 'dark',
       lastBackupAt: new Date().toISOString(),
+      notificationsEnabled: parsed.notificationsEnabled ?? true,
+      reminderHour: typeof parsed.reminderHour === 'number' ? parsed.reminderHour : 9,
       workspaces: {
         INR: { ...createEmptyWorkspace(), ...parsed.workspaces.INR },
         BHD: { ...createEmptyWorkspace(), ...parsed.workspaces.BHD }

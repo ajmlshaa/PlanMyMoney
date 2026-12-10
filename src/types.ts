@@ -103,5 +103,7 @@ export interface AppState {
   activeWorkspace: CurrencyCode;
   theme: ThemeMode;
   lastBackupAt: string | null;
+  notificationsEnabled: boolean;
+  reminderHour: number;
   workspaces: Record<CurrencyCode, WorkspaceData>;
 }

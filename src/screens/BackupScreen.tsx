@@ -1,7 +1,17 @@
 import React, { useRef } from 'react';
-import { Download, Upload, Printer, Sparkles, Trash2, Lock } from 'lucide-react';
+import { Download, Upload, Printer, Sparkles, Trash2, Lock, Bell } from 'lucide-react';
 import type { AppState, CurrencyCode } from '../types';
 import { exportBackupJson, parseBackupJson } from '../storage';
+import { buildDueReminders, sendTestNotification } from '../utils/notifications';
+import { inputClass, inputStyle } from '../components/ModalSheet';
+
+const REMINDER_HOURS = [
+  { value: 8, label: '8:00 AM' },
+  { value: 9, label: '9:00 AM' },
+  { value: 10, label: '10:00 AM' },
+  { value: 18, label: '6:00 PM' },
+  { value: 20, label: '8:00 PM' }
+];
 
 export const BackupScreen: React.FC<{
   state: AppState;
@@ -10,6 +20,7 @@ export const BackupScreen: React.FC<{
   onRestoreState: (next: AppState) => void;
   onLoadSampleData: () => void;
   onClearCurrentWorkspace: () => void;
+  onUpdateNotificationSettings: (enabled: boolean, hour: number) => void;
   onNotify: (msg: string) => void;
 }> = ({
   state,
@@ -18,9 +29,11 @@ export const BackupScreen: React.FC<{
   onRestoreState,
   onLoadSampleData,
   onClearCurrentWorkspace,
+  onUpdateNotificationSettings,
   onNotify
 }) => {
   const fileRef = useRef<HTMLInputElement>(null);
+  const upcomingReminders = buildDueReminders(state);
 
   const handleDownload = () => {
     const json = exportBackupJson(state);
@@ -49,12 +62,83 @@ export const BackupScreen: React.FC<{
     e.target.value = '';
   };
 
+  const handleTestNotification = async () => {
+    const res = await sendTestNotification();
+    onNotify(res.message);
+  };
+
   const lastBackupLabel = state.lastBackupAt
     ? new Date(state.lastBackupAt).toLocaleString()
     : 'never';
 
   return (
     <div className="space-y-3">
+      {/* Due-Date Notifications Card */}
+      <div
+        className="rounded-2xl p-4 border space-y-3"
+        style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Bell size={16} style={{ color: 'var(--accent-bright)' }} />
+            <h2 className="text-base font-extrabold">Due-date reminders</h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => onUpdateNotificationSettings(!state.notificationsEnabled, state.reminderHour)}
+            className="px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition"
+            style={{
+              background: state.notificationsEnabled ? 'var(--accent)' : 'var(--surface-2)',
+              color: state.notificationsEnabled ? 'var(--accent-fg)' : 'var(--muted)'
+            }}
+          >
+            {state.notificationsEnabled ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
+          Automatically schedules offline phone alerts across both <strong>INR</strong> and <strong>BHD</strong> 1 day before and on each due date (plus 7 days before Gold Loan renewals). Marking an item paid cancels its reminder.
+        </p>
+
+        <div className="grid grid-cols-2 gap-2 items-end">
+          <div>
+            <span className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--muted)' }}>
+              Reminder time
+            </span>
+            <select
+              className={inputClass}
+              style={inputStyle}
+              value={state.reminderHour}
+              onChange={(e) => onUpdateNotificationSettings(state.notificationsEnabled, Number(e.target.value))}
+            >
+              {REMINDER_HOURS.map((h) => (
+                <option key={h.value} value={h.value}>
+                  {h.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={handleTestNotification}
+            className="py-2 px-3 rounded-xl text-xs font-bold border cursor-pointer"
+            style={{
+              background: 'var(--surface-2)',
+              borderColor: 'var(--border-strong)',
+              color: 'var(--accent-bright)'
+            }}
+          >
+            Test alert (5s)
+          </button>
+        </div>
+
+        <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
+          {state.notificationsEnabled
+            ? `${upcomingReminders.length} upcoming alerts queued for the next 45 days.`
+            : 'Due-date notifications are turned off.'}
+        </div>
+      </div>
+
       {/* Main Backup Card */}
       <div
         className="rounded-2xl p-4 border space-y-3"
@@ -65,7 +149,7 @@ export const BackupScreen: React.FC<{
           <h2 className="text-base font-extrabold">Backup & restore</h2>
         </div>
         <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
-          No login required. Your <strong>India (INR)</strong> and <strong>Bahrain (BHD)</strong> data are saved only in this browser on this device. Download a backup occasionally, especially before clearing browser data or switching phones.
+          No login required. Your <strong>India (INR)</strong> and <strong>Bahrain (BHD)</strong> data are saved only in this device storage. Download a backup occasionally, especially before uninstalling or changing phones.
         </p>
 
         <button

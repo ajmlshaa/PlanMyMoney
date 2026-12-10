@@ -26,6 +26,7 @@ import { loadAppState, saveAppState } from './storage';
 import { createEmptyWorkspace, createSampleAppState } from './data/sampleData';
 import type { DueEvent } from './utils/calculations';
 import { getMonthKey } from './utils/format';
+import { syncLocalDueNotifications } from './utils/notifications';
 
 import { DashboardScreen } from './screens/DashboardScreen';
 import { AccountsScreen } from './screens/AccountsScreen';
@@ -65,6 +66,19 @@ export function App() {
   useEffect(() => {
     saveAppState(state);
   }, [state]);
+
+  useEffect(() => {
+    void syncLocalDueNotifications(state, true);
+    // Request permission on initial launch only
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      void syncLocalDueNotifications(state, false);
+    }, 400);
+    return () => window.clearTimeout(t);
+  }, [state.workspaces, state.notificationsEnabled, state.reminderHour, state]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -468,12 +482,31 @@ export function App() {
                 setState((prev) => ({
                   ...createSampleAppState(today),
                   activeWorkspace: prev.activeWorkspace,
-                  theme: prev.theme
+                  theme: prev.theme,
+                  notificationsEnabled: prev.notificationsEnabled,
+                  reminderHour: prev.reminderHour
                 }))
               }
               onClearCurrentWorkspace={() =>
                 updateWorkspace(() => createEmptyWorkspace())
               }
+              onUpdateNotificationSettings={(enabled, hour) => {
+                const nextState: AppState = {
+                  ...state,
+                  notificationsEnabled: enabled,
+                  reminderHour: hour
+                };
+                setState(nextState);
+                void syncLocalDueNotifications(nextState, enabled).then((res) => {
+                  if (!enabled) {
+                    notify('Due-date reminders turned off');
+                  } else if (res.native && res.permission !== 'granted') {
+                    notify('Enable notifications in Android settings');
+                  } else {
+                    notify(`Reminders active (${res.count} queued)`);
+                  }
+                });
+              }}
               onNotify={notify}
             />
           )}

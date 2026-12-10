@@ -303,6 +303,8 @@ export function createSampleAppState(today = new Date()): AppState {
     activeWorkspace: 'INR',
     theme: 'dark',
     lastBackupAt: null,
+    notificationsEnabled: true,
+    reminderHour: 9,
     workspaces: {
       INR: inrWorkspace,
       BHD: bhdWorkspace
