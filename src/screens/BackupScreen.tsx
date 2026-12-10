@@ -1,9 +1,14 @@
-import React, { useRef } from 'react';
-import { Download, Upload, Printer, Sparkles, Trash2, Lock, Bell } from 'lucide-react';
+import React, { useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
+import { Share } from '@capacitor/share';
+import { Download, Upload, Printer, Sparkles, Trash2, Lock, Bell, Copy, ClipboardPaste } from 'lucide-react';
 import type { AppState, CurrencyCode } from '../types';
 import { exportBackupJson, parseBackupJson } from '../storage';
+import { computeWorkspaceSummary } from '../utils/calculations';
+import { formatMoney } from '../utils/format';
 import { buildDueReminders, sendTestNotification } from '../utils/notifications';
-import { inputClass, inputStyle } from '../components/ModalSheet';
+import { ModalSheet, inputClass, inputStyle } from '../components/ModalSheet';
 
 const REMINDER_HOURS = [
   { value: 8, label: '8:00 AM' },
@@ -12,6 +17,43 @@ const REMINDER_HOURS = [
   { value: 18, label: '6:00 PM' },
   { value: 20, label: '8:00 PM' }
 ];
+
+function buildReadableSummary(state: AppState): string {
+  const lines: string[] = [
+    `PLAN MY MONEY — FINANCIAL SUMMARY (${new Date().toLocaleDateString()})`,
+    '===================================================='
+  ];
+  (['INR', 'BHD'] as CurrencyCode[]).forEach((cur) => {
+    const ws = state.workspaces[cur];
+    const sum = computeWorkspaceSummary(ws);
+    lines.push('', `[${cur === 'BHD' ? 'BAHRAIN · BHD' : 'INDIA · INR'}]`);
+    lines.push(`Total Bank Cash: ${formatMoney(sum.totalCash, cur)}`);
+    lines.push(`Total Debt Owed: ${formatMoney(sum.totalDebt, cur)}`);
+    if (ws.accounts.length > 0) {
+      lines.push('Bank Accounts:');
+      ws.accounts.forEach((a) => lines.push(`  - ${a.name}: ${formatMoney(a.balance, cur)}`));
+    }
+    if (ws.loans.length > 0) {
+      lines.push('Loans & EMIs:');
+      ws.loans.forEach((l) =>
+        lines.push(`  - ${l.name} (${l.category}): ${formatMoney(l.balance, cur)} | EMI ${formatMoney(l.emi, cur)} (Due ${l.dueDay})`)
+      );
+    }
+    if (ws.cards.length > 0) {
+      lines.push('Credit Cards:');
+      ws.cards.forEach((c) =>
+        lines.push(`  - ${c.name}: ${formatMoney(c.balance, cur)} / ${formatMoney(c.limit, cur)} (Due ${c.dueDay})`)
+      );
+    }
+    if (ws.chitties.length > 0) {
+      lines.push('Chitty & Kuri:');
+      ws.chitties.forEach((ch) =>
+        lines.push(`  - ${ch.name}: ${ch.paidMonths}/${ch.totalMonths} paid (${formatMoney(ch.installment, cur)}/mo)`)
+      );
+    }
+  });
+  return lines.join('\n');
+}
 
 export const BackupScreen: React.FC<{
   state: AppState;
@@ -33,19 +75,102 @@ export const BackupScreen: React.FC<{
   onNotify
 }) => {
   const fileRef = useRef<HTMLInputElement>(null);
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState('');
   const upcomingReminders = buildDueReminders(state);
 
-  const handleDownload = () => {
+  const handleDownload = async () => {
     const json = exportBackupJson(state);
+    const fileName = `plan-my-money-backup-${new Date().toISOString().slice(0, 10)}.json`;
+
+    if (Capacitor.isNativePlatform()) {
+      let savedInDocs = false;
+      try {
+        await Filesystem.writeFile({
+          path: `PlanMyMoney/${fileName}`,
+          data: json,
+          directory: Directory.Documents,
+          encoding: Encoding.UTF8,
+          recursive: true
+        });
+        savedInDocs = true;
+      } catch {
+        // Fallback to cache + share sheet if Documents isn't writable on older Android
+      }
+
+      try {
+        const cached = await Filesystem.writeFile({
+          path: fileName,
+          data: json,
+          directory: Directory.Cache,
+          encoding: Encoding.UTF8
+        });
+        onBackupDownloaded();
+        await Share.share({
+          title: 'Plan My Money Backup',
+          files: [cached.uri],
+          dialogTitle: 'Save or share your backup JSON'
+        });
+        onNotify(savedInDocs ? `Saved to Documents/PlanMyMoney & shared` : 'Backup file ready to save');
+        return;
+      } catch {
+        // Share sheet cancelled or failed; check if Documents succeeded
+        if (savedInDocs) {
+          onBackupDownloaded();
+          onNotify(`Saved to Documents/PlanMyMoney/${fileName}`);
+          return;
+        }
+        onNotify('Could not export file—try Copy JSON below');
+        return;
+      }
+    }
+
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `plan-my-money-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = fileName;
+    document.body.appendChild(a);
     a.click();
+    document.body.removeChild(a);
     URL.revokeObjectURL(url);
     onBackupDownloaded();
     onNotify('Backup downloaded (includes INR + BHD)');
+  };
+
+  const handleCopyJson = async () => {
+    try {
+      await navigator.clipboard.writeText(exportBackupJson(state));
+      onBackupDownloaded();
+      onNotify('Backup JSON copied to clipboard');
+    } catch {
+      onNotify('Clipboard unavailable—use Download backup');
+    }
+  };
+
+  const handleSummaryAction = async () => {
+    if (!Capacitor.isNativePlatform()) {
+      window.print();
+      return;
+    }
+    try {
+      const text = buildReadableSummary(state);
+      const fileName = `plan-my-money-summary-${new Date().toISOString().slice(0, 10)}.txt`;
+      const cached = await Filesystem.writeFile({
+        path: fileName,
+        data: text,
+        directory: Directory.Cache,
+        encoding: Encoding.UTF8
+      });
+      await Share.share({
+        title: 'Plan My Money Summary',
+        text,
+        files: [cached.uri],
+        dialogTitle: 'Share or save summary'
+      });
+    } catch {
+      onNotify('Could not export summary');
+    }
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -60,6 +185,19 @@ export const BackupScreen: React.FC<{
     onRestoreState(parsed);
     onNotify('Backup restored cleanly');
     e.target.value = '';
+  };
+
+  const handlePasteRestore = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseBackupJson(pasteText.trim());
+    if (!parsed) {
+      onNotify('Invalid JSON backup text');
+      return;
+    }
+    onRestoreState(parsed);
+    setPasteOpen(false);
+    setPasteText('');
+    onNotify('Backup restored cleanly');
   };
 
   const handleTestNotification = async () => {
@@ -192,16 +330,16 @@ export const BackupScreen: React.FC<{
           <h2 className="text-base font-extrabold">Backup & restore</h2>
         </div>
         <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
-          No login required. Your <strong>India (INR)</strong> and <strong>Bahrain (BHD)</strong> data are saved only in this device storage. Download a backup occasionally, especially before uninstalling or changing phones.
+          No login required. Your <strong>India (INR)</strong> and <strong>Bahrain (BHD)</strong> data are saved only in this device storage. Export a backup occasionally before uninstalling or switching phones.
         </p>
 
         <button
           type="button"
-          onClick={handleDownload}
+          onClick={() => void handleDownload()}
           className="w-full py-2.5 rounded-xl font-bold text-sm flex items-center justify-center gap-2 cursor-pointer"
           style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
         >
-          <Download size={16} /> Download backup (INR + BHD)
+          <Download size={16} /> {Capacitor.isNativePlatform() ? 'Save / Share Backup (INR + BHD)' : 'Download backup (INR + BHD)'}
         </button>
 
         <div className="grid grid-cols-2 gap-2">
@@ -211,22 +349,41 @@ export const BackupScreen: React.FC<{
             className="py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 cursor-pointer"
             style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text)' }}
           >
-            <Upload size={14} /> Restore backup
+            <Upload size={14} /> Restore file
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() => setPasteOpen(true)}
             className="py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 cursor-pointer"
             style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text)' }}
           >
-            <Printer size={14} /> Print summary
+            <ClipboardPaste size={14} /> Paste JSON
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => void handleCopyJson()}
+            className="py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 cursor-pointer"
+            style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text)' }}
+          >
+            <Copy size={14} /> Copy JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleSummaryAction()}
+            className="py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 cursor-pointer"
+            style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text)' }}
+          >
+            <Printer size={14} /> {Capacitor.isNativePlatform() ? 'Export summary' : 'Print summary'}
           </button>
         </div>
 
         <input
           ref={fileRef}
           type="file"
-          accept="application/json"
+          accept=".json,application/json,text/plain,*/*"
           className="hidden"
           onChange={handleFileChange}
         />
@@ -273,6 +430,30 @@ export const BackupScreen: React.FC<{
           </button>
         </div>
       </div>
+
+      <ModalSheet open={pasteOpen} title="Restore from Backup JSON" onClose={() => setPasteOpen(false)}>
+        <form onSubmit={handlePasteRestore} className="space-y-3">
+          <p className="text-xs" style={{ color: 'var(--muted)' }}>
+            Paste the backup JSON text you copied earlier:
+          </p>
+          <textarea
+            required
+            rows={6}
+            className={`${inputClass} text-xs font-mono`}
+            style={inputStyle}
+            placeholder='{"version":1,"workspaces":{...}}'
+            value={pasteText}
+            onChange={(e) => setPasteText(e.target.value)}
+          />
+          <button
+            type="submit"
+            className="w-full py-2.5 rounded-xl font-bold text-sm cursor-pointer"
+            style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+          >
+            Restore Data
+          </button>
+        </form>
+      </ModalSheet>
     </div>
   );
 };
