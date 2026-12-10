@@ -51,6 +51,11 @@ function buildReadableSummary(state: AppState): string {
         lines.push(`  - ${ch.name}: ${ch.paidMonths}/${ch.totalMonths} paid (${formatMoney(ch.installment, cur)}/mo)`)
       );
     }
+    if (ws.transactions.length > 0) {
+      const spent = ws.transactions.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
+      const inc = ws.transactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
+      lines.push(`Daily Entries (${ws.transactions.length}): Spent ${formatMoney(spent, cur)} | Income ${formatMoney(inc, cur)}`);
+    }
   });
   return lines.join('\n');
 }

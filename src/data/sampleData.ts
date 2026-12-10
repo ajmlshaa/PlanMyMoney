@@ -9,6 +9,7 @@ export function createEmptyWorkspace(): WorkspaceData {
     chitties: [],
     payLaters: [],
     ious: [],
+    transactions: [],
     payoffExtra: 0,
     payoffStrategy: 'avalanche'
   };
@@ -179,6 +180,35 @@ export function createSampleAppState(today = new Date()): AppState {
         settled: false,
         linkedAccountId: 'acc_sbi_nre'
       }
+    ],
+    transactions: [
+      {
+        id: 'tx_inr_tea',
+        type: 'expense',
+        title: 'Evening Chai & Snacks',
+        category: 'Tea & Coffee',
+        amount: 60,
+        date: toIsoDate(today),
+        accountId: 'acc_hdfc'
+      },
+      {
+        id: 'tx_inr_food',
+        type: 'expense',
+        title: 'Lunch Meals',
+        category: 'Food & Dining',
+        amount: 220,
+        date: dayDate(-1),
+        accountId: 'acc_hdfc'
+      },
+      {
+        id: 'tx_inr_movie',
+        type: 'expense',
+        title: 'Movie Tickets',
+        category: 'Entertainment',
+        amount: 480,
+        date: dayDate(-2),
+        accountId: 'acc_hdfc'
+      }
     ]
   };
 
@@ -294,6 +324,35 @@ export function createSampleAppState(today = new Date()): AppState {
         dueDate: monthDay(28),
         settled: false,
         linkedAccountId: 'acc_bbk'
+      }
+    ],
+    transactions: [
+      {
+        id: 'tx_bhd_karak',
+        type: 'expense',
+        title: 'Karak Tea',
+        category: 'Tea & Coffee',
+        amount: 0.3,
+        date: toIsoDate(today),
+        accountId: 'acc_nbb'
+      },
+      {
+        id: 'tx_bhd_food',
+        type: 'expense',
+        title: 'Shawarma & Juice',
+        category: 'Food & Dining',
+        amount: 2.2,
+        date: dayDate(-1),
+        accountId: 'acc_nbb'
+      },
+      {
+        id: 'tx_bhd_fun',
+        type: 'expense',
+        title: 'Cinema Night',
+        category: 'Entertainment',
+        amount: 4.5,
+        date: dayDate(-2),
+        accountId: 'acc_bbk'
       }
     ]
   };

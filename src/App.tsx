@@ -20,6 +20,7 @@ import type {
   LoanItem,
   PayLaterItem,
   PayoffStrategy,
+  TransactionItem,
   WorkspaceData
 } from './types';
 import { loadAppState, saveAppState } from './storage';
@@ -29,6 +30,7 @@ import { getMonthKey } from './utils/format';
 import { syncLocalDueNotifications } from './utils/notifications';
 
 import { DashboardScreen } from './screens/DashboardScreen';
+import { SpendsScreen } from './screens/SpendsScreen';
 import { AccountsScreen } from './screens/AccountsScreen';
 import { CalendarScreen } from './screens/CalendarScreen';
 import { PayoffPlanScreen } from './screens/PayoffPlanScreen';
@@ -42,6 +44,7 @@ import { BackupScreen } from './screens/BackupScreen';
 
 const TOP_TABS: { id: ActiveView; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
+  { id: 'spends', label: 'Spends' },
   { id: 'accounts', label: 'Accounts' },
   { id: 'calendar', label: 'Calendar' },
   { id: 'plan', label: 'Payoff Plan' },
@@ -122,6 +125,49 @@ export function App() {
   const upsertById = <T extends { id: string }>(list: T[], item: T): T[] => {
     const exists = list.some((x) => x.id === item.id);
     return exists ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item];
+  };
+
+  const applyTxBalanceDelta = (
+    accounts: BankAccount[],
+    tx: TransactionItem,
+    direction: 1 | -1
+  ): BankAccount[] => {
+    if (!tx.accountId) return accounts;
+    const sign = tx.type === 'income' ? 1 : -1;
+    const delta = tx.amount * sign * direction;
+    return accounts.map((a) =>
+      a.id === tx.accountId ? { ...a, balance: Math.max(0, Number((a.balance + delta).toFixed(3))) } : a
+    );
+  };
+
+  const handleSaveTransaction = (tx: TransactionItem) => {
+    updateWorkspace((prev) => {
+      const existing = prev.transactions.find((t) => t.id === tx.id);
+      let nextAccounts = prev.accounts;
+      if (existing) {
+        nextAccounts = applyTxBalanceDelta(nextAccounts, existing, -1);
+      }
+      nextAccounts = applyTxBalanceDelta(nextAccounts, tx, 1);
+      return {
+        ...prev,
+        accounts: nextAccounts,
+        transactions: upsertById(prev.transactions, tx)
+      };
+    });
+    notify(`Logged ${tx.title}`);
+  };
+
+  const handleDeleteTransaction = (id: string) => {
+    updateWorkspace((prev) => {
+      const existing = prev.transactions.find((t) => t.id === id);
+      const nextAccounts = existing ? applyTxBalanceDelta(prev.accounts, existing, -1) : prev.accounts;
+      return {
+        ...prev,
+        accounts: nextAccounts,
+        transactions: prev.transactions.filter((t) => t.id !== id)
+      };
+    });
+    notify('Entry removed');
   };
 
   const handleToggleDuePaid = (ev: DueEvent) => {
@@ -310,6 +356,17 @@ export function App() {
               today={today}
               onNavigate={setActiveView}
               onToggleDuePaid={handleToggleDuePaid}
+              onSaveTransaction={handleSaveTransaction}
+            />
+          )}
+
+          {activeView === 'spends' && (
+            <SpendsScreen
+              ws={ws}
+              currency={currency}
+              today={today}
+              onSaveTransaction={handleSaveTransaction}
+              onDeleteTransaction={handleDeleteTransaction}
             />
           )}
 

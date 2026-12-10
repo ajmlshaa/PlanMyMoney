@@ -2,9 +2,31 @@ export type CurrencyCode = 'INR' | 'BHD';
 export type ThemeMode = 'dark' | 'light';
 export type PayoffStrategy = 'avalanche' | 'snowball';
 
-export type TopTab = 'dashboard' | 'accounts' | 'calendar' | 'plan' | 'emi';
+export type TopTab = 'dashboard' | 'spends' | 'accounts' | 'calendar' | 'plan' | 'emi';
 export type BottomTab = 'loans' | 'cards' | 'chitty' | 'paylater' | 'ious' | 'backup';
 export type ActiveView = TopTab | BottomTab;
+
+export type ExpenseCategory =
+  | 'Tea & Coffee'
+  | 'Food & Dining'
+  | 'Groceries'
+  | 'Fuel & Transport'
+  | 'Entertainment'
+  | 'Shopping'
+  | 'Bills & Recharge'
+  | 'Health'
+  | 'Salary & Income'
+  | 'Other';
+
+export interface TransactionItem {
+  id: string;
+  type: 'expense' | 'income';
+  title: string;
+  category: ExpenseCategory;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  accountId?: string;
+}
 
 export interface BankAccount {
   id: string;
@@ -94,6 +116,7 @@ export interface WorkspaceData {
   chitties: ChittyItem[];
   payLaters: PayLaterItem[];
   ious: LentBorrowedItem[];
+  transactions: TransactionItem[];
   payoffExtra: number;
   payoffStrategy: PayoffStrategy;
 }

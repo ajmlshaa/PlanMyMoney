@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { ArrowRight, Building2, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
-import type { ActiveView, CurrencyCode, WorkspaceData } from '../types';
+import { ArrowRight, Building2, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, Plus } from 'lucide-react';
+import type { ActiveView, CurrencyCode, ExpenseCategory, TransactionItem, WorkspaceData } from '../types';
 import {
   computeWorkspaceSummary,
   getAccountCoverage,
@@ -8,8 +8,9 @@ import {
   simulatePayoffPlan,
   type DueEvent
 } from '../utils/calculations';
-import { formatMoney } from '../utils/format';
+import { formatMoney, parseIsoDate } from '../utils/format';
 import { DonutBreakdownChart, PayoffAreaChart, UtilRing } from '../components/Charts';
+import { QuickEntryModal } from '../components/QuickEntryModal';
 
 export const DashboardScreen: React.FC<{
   ws: WorkspaceData;
@@ -17,8 +18,24 @@ export const DashboardScreen: React.FC<{
   today: Date;
   onNavigate: (view: ActiveView) => void;
   onToggleDuePaid: (event: DueEvent) => void;
-}> = ({ ws, currency, today, onNavigate, onToggleDuePaid }) => {
+  onSaveTransaction: (tx: TransactionItem) => void;
+}> = ({ ws, currency, today, onNavigate, onToggleDuePaid, onSaveTransaction }) => {
   const [showAllDues, setShowAllDues] = useState(false);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [quickCat, setQuickCat] = useState<ExpenseCategory>('Tea & Coffee');
+
+  const monthlySmallSpent = ws.transactions
+    .filter((tx) => {
+      if (tx.type !== 'expense') return false;
+      const d = parseIsoDate(tx.date);
+      return d && d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth();
+    })
+    .reduce((s, tx) => s + tx.amount, 0);
+
+  const openQuick = (cat: ExpenseCategory) => {
+    setQuickCat(cat);
+    setQuickOpen(true);
+  };
 
   const summary = computeWorkspaceSummary(ws);
   const dues = getMonthlyDueItems(ws, today.getFullYear(), today.getMonth(), today);
@@ -181,6 +198,61 @@ export const DashboardScreen: React.FC<{
         </div>
       </div>
 
+      {/* Quick Small Spend Card */}
+      <div
+        className="rounded-2xl p-3.5 border space-y-2.5"
+        style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <span className="text-xs font-bold">Quick Daily Spend</span>
+            <span className="text-[11px] ml-2 tabular" style={{ color: 'var(--muted)' }}>
+              This mo: <strong style={{ color: 'var(--text)' }}>{formatMoney(monthlySmallSpent, currency)}</strong>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('spends')}
+            className="text-[11px] font-semibold cursor-pointer"
+            style={{ color: 'var(--accent-bright)' }}
+          >
+            All spends →
+          </button>
+        </div>
+
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+          {[
+            { cat: 'Tea & Coffee' as ExpenseCategory, label: '☕ Tea' },
+            { cat: 'Food & Dining' as ExpenseCategory, label: '🍽️ Food' },
+            { cat: 'Entertainment' as ExpenseCategory, label: '🎬 Fun' },
+            { cat: 'Fuel & Transport' as ExpenseCategory, label: '⛽ Fuel' },
+            { cat: 'Groceries' as ExpenseCategory, label: '🛒 Groceries' }
+          ].map((b) => (
+            <button
+              key={b.cat}
+              type="button"
+              onClick={() => openQuick(b.cat)}
+              className="px-2.5 py-1.5 rounded-full text-xs font-bold border whitespace-nowrap shrink-0 cursor-pointer transition active:scale-95"
+              style={{
+                background: 'var(--surface-2)',
+                borderColor: 'var(--border-strong)',
+                color: 'var(--text)'
+              }}
+            >
+              {b.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => openQuick('Other')}
+            className="px-2.5 py-1.5 rounded-full text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+            style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+          >
+            <Plus size={13} /> More
+          </button>
+        </div>
+      </div>
+
       {/* Bank Accounts Cash vs Upcoming Dues Card */}
       <div
         className="rounded-2xl p-3.5 border"
@@ -322,6 +394,16 @@ export const DashboardScreen: React.FC<{
           </div>
         </div>
       )}
+
+      <QuickEntryModal
+        open={quickOpen}
+        currency={currency}
+        accounts={ws.accounts}
+        today={today}
+        initialCategory={quickCat}
+        onClose={() => setQuickOpen(false)}
+        onSave={onSaveTransaction}
+      />
     </div>
   );
 };
