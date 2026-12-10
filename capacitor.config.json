@@ -1,0 +1,9 @@
+{
+  "appId": "com.planmymoney.app",
+  "appName": "Plan My Money",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#0B120E",
+    "allowMixedContent": false
+  }
+}
