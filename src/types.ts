@@ -25,7 +25,10 @@ export interface TransactionItem {
   category: ExpenseCategory;
   amount: number;
   date: string; // YYYY-MM-DD
+  paymentMethod?: 'bank' | 'card' | 'cash';
   accountId?: string;
+  cardId?: string;
+  notes?: string;
 }
 
 export interface BankAccount {
@@ -129,5 +132,6 @@ export interface AppState {
   notificationsEnabled: boolean;
   dailyCheckinsEnabled: boolean;
   reminderHour: number;
+  appLockEnabled: boolean;
   workspaces: Record<CurrencyCode, WorkspaceData>;
 }

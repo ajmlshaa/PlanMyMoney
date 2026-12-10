@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import type { BankAccount, CurrencyCode, ExpenseCategory, TransactionItem } from '../types';
+import type {
+  BankAccount,
+  CreditCardItem,
+  CurrencyCode,
+  ExpenseCategory,
+  TransactionItem
+} from '../types';
 import { formatMoney, newId, toIsoDate } from '../utils/format';
 import { Field, ModalSheet, inputClass, inputStyle } from './ModalSheet';
 
@@ -24,6 +30,7 @@ export const QuickEntryModal: React.FC<{
   open: boolean;
   currency: CurrencyCode;
   accounts: BankAccount[];
+  cards: CreditCardItem[];
   today: Date;
   initialCategory?: ExpenseCategory;
   editing?: TransactionItem | null;
@@ -33,6 +40,7 @@ export const QuickEntryModal: React.FC<{
   open,
   currency,
   accounts,
+  cards,
   today,
   initialCategory = 'Tea & Coffee',
   editing = null,
@@ -43,8 +51,11 @@ export const QuickEntryModal: React.FC<{
   const [category, setCategory] = useState<ExpenseCategory>(initialCategory);
   const [amount, setAmount] = useState('');
   const [title, setTitle] = useState('');
+  const [notes, setNotes] = useState('');
   const [date, setDate] = useState(toIsoDate(today));
+  const [paymentMethod, setPaymentMethod] = useState<'bank' | 'card' | 'cash'>('bank');
   const [accountId, setAccountId] = useState('');
+  const [cardId, setCardId] = useState('');
 
   useEffect(() => {
     if (!open) return;
@@ -53,23 +64,35 @@ export const QuickEntryModal: React.FC<{
       setCategory(editing.category);
       setAmount(String(editing.amount));
       setTitle(editing.title);
+      setNotes(editing.notes ?? '');
       setDate(editing.date);
-      setAccountId(editing.accountId ?? '');
+      const pm =
+        editing.paymentMethod ??
+        (editing.cardId ? 'card' : editing.accountId ? 'bank' : 'cash');
+      setPaymentMethod(pm);
+      setAccountId(editing.accountId ?? accounts[0]?.id ?? '');
+      setCardId(editing.cardId ?? cards[0]?.id ?? '');
     } else {
       const isIncomeInit = initialCategory === 'Salary & Income';
       setType(isIncomeInit ? 'income' : 'expense');
       setCategory(initialCategory);
       setAmount('');
       setTitle('');
+      setNotes('');
       setDate(toIsoDate(today));
+      setPaymentMethod(accounts.length > 0 ? 'bank' : 'cash');
       setAccountId(accounts[0]?.id ?? '');
+      setCardId(cards[0]?.id ?? '');
     }
-  }, [open, editing, initialCategory, accounts, today]);
+  }, [open, editing, initialCategory, accounts, cards, today]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const num = Math.max(0, Number(amount) || 0);
     if (num <= 0) return;
+
+    const finalMethod =
+      type === 'income' && paymentMethod === 'card' ? 'bank' : paymentMethod;
 
     onSave({
       id: editing?.id ?? newId('tx'),
@@ -78,7 +101,10 @@ export const QuickEntryModal: React.FC<{
       title: title.trim() || category,
       amount: num,
       date,
-      accountId: accountId || undefined
+      paymentMethod: finalMethod,
+      accountId: finalMethod === 'bank' && accountId ? accountId : undefined,
+      cardId: finalMethod === 'card' && cardId ? cardId : undefined,
+      notes: notes.trim() || undefined
     });
     onClose();
   };
@@ -108,6 +134,7 @@ export const QuickEntryModal: React.FC<{
             onClick={() => {
               setType('income');
               if (category === 'Tea & Coffee') setCategory('Salary & Income');
+              if (paymentMethod === 'card') setPaymentMethod(accounts.length > 0 ? 'bank' : 'cash');
             }}
             className="py-2 rounded-xl text-xs font-bold border cursor-pointer"
             style={{
@@ -145,7 +172,10 @@ export const QuickEntryModal: React.FC<{
                   type="button"
                   onClick={() => {
                     setCategory(c.id);
-                    if (c.id === 'Salary & Income') setType('income');
+                    if (c.id === 'Salary & Income') {
+                      setType('income');
+                      if (paymentMethod === 'card') setPaymentMethod(accounts.length > 0 ? 'bank' : 'cash');
+                    }
                   }}
                   className="px-2.5 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition"
                   style={{
@@ -161,17 +191,16 @@ export const QuickEntryModal: React.FC<{
           </div>
         </Field>
 
-        <Field label="Note / Item (Optional)">
-          <input
-            className={inputClass}
-            style={inputStyle}
-            placeholder={`e.g. ${category === 'Tea & Coffee' ? 'Evening Chai' : category}`}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-          />
-        </Field>
-
         <div className="grid grid-cols-2 gap-2.5">
+          <Field label="Item / Title (Optional)">
+            <input
+              className={inputClass}
+              style={inputStyle}
+              placeholder={category === 'Tea & Coffee' ? 'Evening Chai' : category}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </Field>
           <Field label="Date">
             <input
               required
@@ -182,22 +211,92 @@ export const QuickEntryModal: React.FC<{
               onChange={(e) => setDate(e.target.value)}
             />
           </Field>
-          <Field label="Bank / Cash">
+        </div>
+
+        <Field label={type === 'expense' ? 'Paid Using' : 'Received Into'}>
+          <div className="grid grid-cols-3 gap-1.5 mb-2">
+            <button
+              type="button"
+              onClick={() => setPaymentMethod('bank')}
+              className="py-1.5 rounded-xl text-xs font-bold border cursor-pointer"
+              style={{
+                background: paymentMethod === 'bank' ? 'var(--accent)' : 'var(--surface-2)',
+                color: paymentMethod === 'bank' ? 'var(--accent-fg)' : 'var(--muted)',
+                borderColor: paymentMethod === 'bank' ? 'transparent' : 'var(--border)'
+              }}
+            >
+              Bank
+            </button>
+            {type === 'expense' && (
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('card')}
+                className="py-1.5 rounded-xl text-xs font-bold border cursor-pointer"
+                style={{
+                  background: paymentMethod === 'card' ? 'var(--accent)' : 'var(--surface-2)',
+                  color: paymentMethod === 'card' ? 'var(--accent-fg)' : 'var(--muted)',
+                  borderColor: paymentMethod === 'card' ? 'transparent' : 'var(--border)'
+                }}
+              >
+                Credit Card
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setPaymentMethod('cash')}
+              className="py-1.5 rounded-xl text-xs font-bold border cursor-pointer"
+              style={{
+                background: paymentMethod === 'cash' ? 'var(--accent)' : 'var(--surface-2)',
+                color: paymentMethod === 'cash' ? 'var(--accent-fg)' : 'var(--muted)',
+                borderColor: paymentMethod === 'cash' ? 'transparent' : 'var(--border)'
+              }}
+            >
+              Cash
+            </button>
+          </div>
+
+          {paymentMethod === 'bank' && (
             <select
               className={inputClass}
               style={inputStyle}
               value={accountId}
               onChange={(e) => setAccountId(e.target.value)}
             >
-              <option value="">Cash (No bank change)</option>
+              <option value="">No bank selected (Cash only)</option>
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name} ({formatMoney(a.balance, currency)})
                 </option>
               ))}
             </select>
-          </Field>
-        </div>
+          )}
+
+          {paymentMethod === 'card' && type === 'expense' && (
+            <select
+              className={inputClass}
+              style={inputStyle}
+              value={cardId}
+              onChange={(e) => setCardId(e.target.value)}
+            >
+              <option value="">No card selected</option>
+              {cards.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} (Bill {formatMoney(c.balance, currency)})
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+
+        <Field label="Place / Extra Details (Optional)">
+          <input
+            className={inputClass}
+            style={inputStyle}
+            placeholder="e.g. Lulu, Cafe, Friends, UPI"
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+          />
+        </Field>
 
         <button
           type="submit"

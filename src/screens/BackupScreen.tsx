@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import { Download, Upload, Printer, Sparkles, Trash2, Lock, Bell, Copy, ClipboardPaste } from 'lucide-react';
+import { Download, Upload, Printer, Sparkles, Trash2, Lock, Bell, Copy, ClipboardPaste, Fingerprint } from 'lucide-react';
 import type { AppState, CurrencyCode } from '../types';
 import { exportBackupJson, parseBackupJson } from '../storage';
 import { computeWorkspaceSummary } from '../utils/calculations';
@@ -68,6 +68,8 @@ export const BackupScreen: React.FC<{
   onLoadSampleData: () => void;
   onClearCurrentWorkspace: () => void;
   onUpdateNotificationSettings: (enabled: boolean, dailyCheckins: boolean, hour: number) => void;
+  onToggleAppLock: () => void;
+  onLockNow: () => void;
   onNotify: (msg: string) => void;
 }> = ({
   state,
@@ -77,6 +79,8 @@ export const BackupScreen: React.FC<{
   onLoadSampleData,
   onClearCurrentWorkspace,
   onUpdateNotificationSettings,
+  onToggleAppLock,
+  onLockNow,
   onNotify
 }) => {
   const fileRef = useRef<HTMLInputElement>(null);
@@ -216,6 +220,47 @@ export const BackupScreen: React.FC<{
 
   return (
     <div className="space-y-3">
+      {/* App Lock Security Card */}
+      <div
+        className="rounded-2xl p-4 border space-y-2.5"
+        style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Fingerprint size={17} style={{ color: 'var(--accent-bright)' }} />
+            <h2 className="text-base font-extrabold">Phone lock & biometric</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleAppLock}
+            className="px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition"
+            style={{
+              background: state.appLockEnabled ? 'var(--accent)' : 'var(--surface-2)',
+              color: state.appLockEnabled ? 'var(--accent-fg)' : 'var(--muted)'
+            }}
+          >
+            {state.appLockEnabled ? 'ON' : 'OFF'}
+          </button>
+        </div>
+        <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
+          Protect Plan My Money using the exact same lock as your phone (fingerprint, face unlock, PIN, or pattern).
+        </p>
+        {state.appLockEnabled && (
+          <button
+            type="button"
+            onClick={onLockNow}
+            className="py-1.5 px-3 rounded-xl text-xs font-bold border cursor-pointer"
+            style={{
+              background: 'var(--surface-2)',
+              borderColor: 'var(--border-strong)',
+              color: 'var(--accent-bright)'
+            }}
+          >
+            Lock app now
+          </button>
+        )}
+      </div>
+
       {/* Due-Date Notifications Card */}
       <div
         className="rounded-2xl p-4 border space-y-3"

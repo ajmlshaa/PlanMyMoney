@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2 } from 'lucide-react';
 import type { CurrencyCode, ExpenseCategory, TransactionItem, WorkspaceData } from '../types';
-import { formatDateShort, formatMoney, parseIsoDate } from '../utils/format';
+import { formatDateShort, formatMoney, parseIsoDate, toIsoDate } from '../utils/format';
 import { QuickEntryModal, getCategoryEmoji } from '../components/QuickEntryModal';
 
 export const SpendsScreen: React.FC<{
@@ -21,6 +21,12 @@ export const SpendsScreen: React.FC<{
   const monthIndex = cursor.getMonth();
   const monthLabel = cursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const accountMap = new Map(ws.accounts.map((a) => [a.id, a]));
+  const cardMap = new Map(ws.cards.map((c) => [c.id, c]));
+
+  const todayIso = toIsoDate(today);
+  const yest = new Date(today);
+  yest.setDate(yest.getDate() - 1);
+  const yesterdayIso = toIsoDate(yest);
 
   const monthlyTx = ws.transactions
     .filter((tx) => {
@@ -29,6 +35,9 @@ export const SpendsScreen: React.FC<{
     })
     .sort((a, b) => b.date.localeCompare(a.date));
 
+  const todaySpent = ws.transactions
+    .filter((t) => t.type === 'expense' && t.date === todayIso)
+    .reduce((s, t) => s + t.amount, 0);
   const totalSpent = monthlyTx
     .filter((t) => t.type === 'expense')
     .reduce((s, t) => s + t.amount, 0);
@@ -36,7 +45,6 @@ export const SpendsScreen: React.FC<{
     .filter((t) => t.type === 'income')
     .reduce((s, t) => s + t.amount, 0);
 
-  // Category totals for expenses
   const catTotals = new Map<ExpenseCategory, number>();
   for (const tx of monthlyTx) {
     if (tx.type !== 'expense') continue;
@@ -45,6 +53,26 @@ export const SpendsScreen: React.FC<{
   const sortedCats = Array.from(catTotals.entries()).sort((a, b) => b[1] - a[1]);
 
   const filteredTx = monthlyTx.filter((t) => (filter === 'all' ? true : t.type === filter));
+
+  // Group by date
+  const grouped = new Map<string, TransactionItem[]>();
+  for (const tx of filteredTx) {
+    const arr = grouped.get(tx.date) ?? [];
+    arr.push(tx);
+    grouped.set(tx.date, arr);
+  }
+
+  const formatGroupDate = (iso: string) => {
+    if (iso === todayIso) return 'Today';
+    if (iso === yesterdayIso) return 'Yesterday';
+    return formatDateShort(iso);
+  };
+
+  const getPaymentSourceLabel = (tx: TransactionItem) => {
+    if (tx.cardId) return cardMap.get(tx.cardId)?.name ?? 'Credit Card';
+    if (tx.accountId) return accountMap.get(tx.accountId)?.name ?? 'Bank';
+    return 'Cash';
+  };
 
   const openQuick = (cat: ExpenseCategory) => {
     setEditing(null);
@@ -58,7 +86,7 @@ export const SpendsScreen: React.FC<{
         <div>
           <h2 className="text-base font-extrabold">Daily Spends ({currency})</h2>
           <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-            Tea, food, entertainment & small cash entries.
+            Tea, food, entertainment & small cash/card entries.
           </p>
         </div>
         <button
@@ -96,20 +124,28 @@ export const SpendsScreen: React.FC<{
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+        <div className="grid grid-cols-3 gap-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
           <div>
             <div className="text-[10px] uppercase font-semibold" style={{ color: 'var(--muted)' }}>
-              Total Spent
+              Today
             </div>
-            <div className="text-lg font-extrabold tabular" style={{ color: 'var(--danger)' }}>
+            <div className="text-sm font-extrabold tabular" style={{ color: 'var(--warn)' }}>
+              {formatMoney(todaySpent, currency)}
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] uppercase font-semibold" style={{ color: 'var(--muted)' }}>
+              Month Spent
+            </div>
+            <div className="text-sm font-extrabold tabular" style={{ color: 'var(--danger)' }}>
               {formatMoney(totalSpent, currency)}
             </div>
           </div>
           <div>
             <div className="text-[10px] uppercase font-semibold" style={{ color: 'var(--muted)' }}>
-              Total Income
+              Month Income
             </div>
-            <div className="text-lg font-extrabold tabular" style={{ color: 'var(--accent-bright)' }}>
+            <div className="text-sm font-extrabold tabular" style={{ color: 'var(--accent-bright)' }}>
               {formatMoney(totalIncome, currency)}
             </div>
           </div>
@@ -175,9 +211,9 @@ export const SpendsScreen: React.FC<{
         </div>
       )}
 
-      {/* Filter & Entries List */}
+      {/* Filter & Grouped Entries List */}
       <div
-        className="rounded-2xl p-3.5 border space-y-2.5"
+        className="rounded-2xl p-3.5 border space-y-3"
         style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
       >
         <div className="flex items-center justify-between gap-2">
@@ -205,59 +241,73 @@ export const SpendsScreen: React.FC<{
             No entries for {monthLabel}. Tap any quick pill above to log!
           </div>
         ) : (
-          <div className="space-y-2">
-            {filteredTx.map((tx) => {
-              const acc = tx.accountId ? accountMap.get(tx.accountId) : undefined;
-              const isExp = tx.type === 'expense';
-              return (
-                <div
-                  key={tx.id}
-                  className="rounded-xl p-2.5 border flex items-center justify-between gap-2"
-                  style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
-                      style={{ background: 'var(--surface)' }}
-                    >
-                      {getCategoryEmoji(tx.category)}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-bold truncate">{tx.title}</div>
-                      <div className="text-[10.5px] truncate" style={{ color: 'var(--muted)' }}>
-                        {formatDateShort(tx.date)} · {acc ? acc.name : 'Cash'}
-                      </div>
-                    </div>
-                  </div>
+          <div className="space-y-3">
+            {Array.from(grouped.entries()).map(([dateIso, items]) => {
+              const dayOut = items
+                .filter((x) => x.type === 'expense')
+                .reduce((s, x) => s + x.amount, 0);
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className="text-xs font-extrabold tabular"
-                      style={{ color: isExp ? 'var(--danger)' : 'var(--accent-bright)' }}
-                    >
-                      {isExp ? '-' : '+'}
-                      {formatMoney(tx.amount, currency)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditing(tx);
-                        setModalOpen(true);
-                      }}
-                      className="p-1.5 rounded-lg cursor-pointer"
-                      style={{ background: 'var(--surface)', color: 'var(--muted)' }}
-                    >
-                      <Pencil size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteTransaction(tx.id)}
-                      className="p-1.5 rounded-lg cursor-pointer"
-                      style={{ background: 'var(--surface)', color: 'var(--danger)' }}
-                    >
-                      <Trash2 size={12} />
-                    </button>
+              return (
+                <div key={dateIso} className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px] font-bold px-0.5" style={{ color: 'var(--muted)' }}>
+                    <span>{formatGroupDate(dateIso)}</span>
+                    {dayOut > 0 && <span className="tabular">-{formatMoney(dayOut, currency)}</span>}
                   </div>
+                  {items.map((tx) => {
+                    const isExp = tx.type === 'expense';
+                    return (
+                      <div
+                        key={tx.id}
+                        className="rounded-xl p-2.5 border flex items-center justify-between gap-2"
+                        style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className="w-9 h-9 rounded-xl flex items-center justify-center text-base shrink-0"
+                            style={{ background: 'var(--surface)' }}
+                          >
+                            {getCategoryEmoji(tx.category)}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold truncate">{tx.title}</div>
+                            <div className="text-[10.5px] truncate" style={{ color: 'var(--muted)' }}>
+                              {getPaymentSourceLabel(tx)}
+                              {tx.notes ? ` · ${tx.notes}` : ''}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span
+                            className="text-xs font-extrabold tabular"
+                            style={{ color: isExp ? 'var(--danger)' : 'var(--accent-bright)' }}
+                          >
+                            {isExp ? '-' : '+'}
+                            {formatMoney(tx.amount, currency)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditing(tx);
+                              setModalOpen(true);
+                            }}
+                            className="p-1.5 rounded-lg cursor-pointer"
+                            style={{ background: 'var(--surface)', color: 'var(--muted)' }}
+                          >
+                            <Pencil size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteTransaction(tx.id)}
+                            className="p-1.5 rounded-lg cursor-pointer"
+                            style={{ background: 'var(--surface)', color: 'var(--danger)' }}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               );
             })}
@@ -269,6 +319,7 @@ export const SpendsScreen: React.FC<{
         open={modalOpen}
         currency={currency}
         accounts={ws.accounts}
+        cards={ws.cards}
         today={today}
         initialCategory={initCat}
         editing={editing}

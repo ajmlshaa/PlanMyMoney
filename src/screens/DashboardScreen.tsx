@@ -8,7 +8,7 @@ import {
   simulatePayoffPlan,
   type DueEvent
 } from '../utils/calculations';
-import { formatMoney, parseIsoDate } from '../utils/format';
+import { formatMoney, parseIsoDate, toIsoDate } from '../utils/format';
 import { DonutBreakdownChart, PayoffAreaChart, UtilRing } from '../components/Charts';
 import { QuickEntryModal } from '../components/QuickEntryModal';
 
@@ -23,6 +23,11 @@ export const DashboardScreen: React.FC<{
   const [showAllDues, setShowAllDues] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickCat, setQuickCat] = useState<ExpenseCategory>('Tea & Coffee');
+
+  const todayIso = toIsoDate(today);
+  const todaySmallSpent = ws.transactions
+    .filter((tx) => tx.type === 'expense' && tx.date === todayIso)
+    .reduce((s, tx) => s + tx.amount, 0);
 
   const monthlySmallSpent = ws.transactions
     .filter((tx) => {
@@ -207,7 +212,8 @@ export const DashboardScreen: React.FC<{
           <div>
             <span className="text-xs font-bold">Quick Daily Spend</span>
             <span className="text-[11px] ml-2 tabular" style={{ color: 'var(--muted)' }}>
-              This mo: <strong style={{ color: 'var(--text)' }}>{formatMoney(monthlySmallSpent, currency)}</strong>
+              Today: <strong style={{ color: 'var(--text)' }}>{formatMoney(todaySmallSpent, currency)}</strong>
+              {' · '}Mo: <strong style={{ color: 'var(--text)' }}>{formatMoney(monthlySmallSpent, currency)}</strong>
             </span>
           </div>
           <button
@@ -399,6 +405,7 @@ export const DashboardScreen: React.FC<{
         open={quickOpen}
         currency={currency}
         accounts={ws.accounts}
+        cards={ws.cards}
         today={today}
         initialCategory={quickCat}
         onClose={() => setQuickOpen(false)}

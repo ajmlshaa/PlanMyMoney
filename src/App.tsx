@@ -7,7 +7,8 @@ import {
   Users,
   Download,
   Sun,
-  Moon
+  Moon,
+  Lock
 } from 'lucide-react';
 import type {
   ActiveView,
@@ -28,6 +29,8 @@ import { createEmptyWorkspace, createSampleAppState } from './data/sampleData';
 import type { DueEvent } from './utils/calculations';
 import { getMonthKey } from './utils/format';
 import { syncLocalDueNotifications } from './utils/notifications';
+import { authenticateWithPhoneLock, isPhoneLockAvailable } from './utils/biometric';
+import { LockScreen } from './components/LockScreen';
 
 import { DashboardScreen } from './screens/DashboardScreen';
 import { SpendsScreen } from './screens/SpendsScreen';
@@ -62,9 +65,23 @@ const BOTTOM_TABS: { id: ActiveView; label: string; icon: React.FC<{ size?: numb
 
 export function App() {
   const [state, setState] = useState<AppState>(() => loadAppState());
+  const [locked, setLocked] = useState<boolean>(() => loadAppState().appLockEnabled);
   const [activeView, setActiveView] = useState<ActiveView>('dashboard');
   const [toast, setToast] = useState<string | null>(null);
   const [today] = useState(() => new Date());
+
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onVisibility = () => {
+      if (document.hidden) {
+        hiddenAt = Date.now();
+      } else if (state.appLockEnabled && hiddenAt > 0 && Date.now() - hiddenAt > 15_000) {
+        setLocked(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [state.appLockEnabled]);
 
   useEffect(() => {
     saveAppState(state);
@@ -127,30 +144,59 @@ export function App() {
     return exists ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item];
   };
 
-  const applyTxBalanceDelta = (
+  const applyTxSideEffects = (
     accounts: BankAccount[],
+    cards: CreditCardItem[],
     tx: TransactionItem,
     direction: 1 | -1
-  ): BankAccount[] => {
-    if (!tx.accountId) return accounts;
-    const sign = tx.type === 'income' ? 1 : -1;
-    const delta = tx.amount * sign * direction;
-    return accounts.map((a) =>
-      a.id === tx.accountId ? { ...a, balance: Math.max(0, Number((a.balance + delta).toFixed(3))) } : a
-    );
+  ): { accounts: BankAccount[]; cards: CreditCardItem[] } => {
+    const method = tx.paymentMethod ?? (tx.cardId ? 'card' : tx.accountId ? 'bank' : 'cash');
+
+    if (method === 'card' && tx.cardId && tx.type === 'expense') {
+      const cardDelta = tx.amount * direction;
+      return {
+        accounts,
+        cards: cards.map((c) =>
+          c.id === tx.cardId
+            ? { ...c, balance: Math.max(0, Number((c.balance + cardDelta).toFixed(3))) }
+            : c
+        )
+      };
+    }
+
+    if (method === 'bank' && tx.accountId) {
+      const sign = tx.type === 'income' ? 1 : -1;
+      const bankDelta = tx.amount * sign * direction;
+      return {
+        accounts: accounts.map((a) =>
+          a.id === tx.accountId
+            ? { ...a, balance: Math.max(0, Number((a.balance + bankDelta).toFixed(3))) }
+            : a
+        ),
+        cards
+      };
+    }
+
+    return { accounts, cards };
   };
 
   const handleSaveTransaction = (tx: TransactionItem) => {
     updateWorkspace((prev) => {
       const existing = prev.transactions.find((t) => t.id === tx.id);
-      let nextAccounts = prev.accounts;
+      let accounts = prev.accounts;
+      let cards = prev.cards;
+
       if (existing) {
-        nextAccounts = applyTxBalanceDelta(nextAccounts, existing, -1);
+        const rev = applyTxSideEffects(accounts, cards, existing, -1);
+        accounts = rev.accounts;
+        cards = rev.cards;
       }
-      nextAccounts = applyTxBalanceDelta(nextAccounts, tx, 1);
+
+      const applied = applyTxSideEffects(accounts, cards, tx, 1);
       return {
         ...prev,
-        accounts: nextAccounts,
+        accounts: applied.accounts,
+        cards: applied.cards,
         transactions: upsertById(prev.transactions, tx)
       };
     });
@@ -160,10 +206,13 @@ export function App() {
   const handleDeleteTransaction = (id: string) => {
     updateWorkspace((prev) => {
       const existing = prev.transactions.find((t) => t.id === id);
-      const nextAccounts = existing ? applyTxBalanceDelta(prev.accounts, existing, -1) : prev.accounts;
+      const rev = existing
+        ? applyTxSideEffects(prev.accounts, prev.cards, existing, -1)
+        : { accounts: prev.accounts, cards: prev.cards };
       return {
         ...prev,
-        accounts: nextAccounts,
+        accounts: rev.accounts,
+        cards: rev.cards,
         transactions: prev.transactions.filter((t) => t.id !== id)
       };
     });
@@ -244,8 +293,28 @@ export function App() {
     notify(ev.isPaid ? `Unmarked ${ev.title}` : `Marked ${ev.title} as ${ev.isReceivable ? 'settled' : 'paid'}`);
   };
 
+  const handleToggleAppLock = async () => {
+    const available = await isPhoneLockAvailable();
+    if (!available) {
+      notify('Set a Fingerprint, Face, or PIN lock on your phone first (APK only)');
+      return;
+    }
+    const nextEnabled = !state.appLockEnabled;
+    const auth = await authenticateWithPhoneLock(
+      nextEnabled ? 'Enable Plan My Money Lock' : 'Disable Plan My Money Lock',
+      'Verify with your phone fingerprint, face, PIN or pattern'
+    );
+    if (!auth.ok) {
+      notify(auth.error ?? 'Verification cancelled');
+      return;
+    }
+    setState((prev) => ({ ...prev, appLockEnabled: nextEnabled }));
+    notify(nextEnabled ? 'Phone lock enabled' : 'Phone lock disabled');
+  };
+
   return (
     <div className="min-h-screen w-full flex flex-col items-center overflow-x-hidden">
+      {locked && <LockScreen onUnlocked={() => setLocked(false)} />}
       <div className="w-full max-w-md min-w-0 min-h-screen flex flex-col relative overflow-x-hidden">
         {/* Header */}
         <header
@@ -302,6 +371,22 @@ export function App() {
                   BHD
                 </button>
               </div>
+
+              {state.appLockEnabled && (
+                <button
+                  type="button"
+                  onClick={() => setLocked(true)}
+                  className="w-8 h-8 rounded-full border flex items-center justify-center cursor-pointer shrink-0"
+                  style={{
+                    background: 'var(--surface)',
+                    borderColor: 'var(--border)',
+                    color: 'var(--accent-bright)'
+                  }}
+                  title="Lock app now"
+                >
+                  <Lock size={15} />
+                </button>
+              )}
 
               <button
                 type="button"
@@ -542,7 +627,8 @@ export function App() {
                   theme: prev.theme,
                   notificationsEnabled: prev.notificationsEnabled,
                   dailyCheckinsEnabled: prev.dailyCheckinsEnabled,
-                  reminderHour: prev.reminderHour
+                  reminderHour: prev.reminderHour,
+                  appLockEnabled: prev.appLockEnabled
                 }))
               }
               onClearCurrentWorkspace={() =>
@@ -566,6 +652,8 @@ export function App() {
                   }
                 });
               }}
+              onToggleAppLock={() => void handleToggleAppLock()}
+              onLockNow={() => setLocked(true)}
               onNotify={notify}
             />
           )}

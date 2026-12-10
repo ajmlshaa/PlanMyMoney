@@ -21,6 +21,7 @@ export function loadAppState(): AppState {
       notificationsEnabled: parsed.notificationsEnabled ?? true,
       dailyCheckinsEnabled: parsed.dailyCheckinsEnabled ?? true,
       reminderHour: typeof parsed.reminderHour === 'number' ? parsed.reminderHour : 9,
+      appLockEnabled: Boolean(parsed.appLockEnabled),
       workspaces: {
         INR: { ...createEmptyWorkspace(), ...parsed.workspaces.INR },
         BHD: { ...createEmptyWorkspace(), ...parsed.workspaces.BHD }
@@ -57,6 +58,7 @@ export function parseBackupJson(jsonText: string): AppState | null {
       notificationsEnabled: parsed.notificationsEnabled ?? true,
       dailyCheckinsEnabled: parsed.dailyCheckinsEnabled ?? true,
       reminderHour: typeof parsed.reminderHour === 'number' ? parsed.reminderHour : 9,
+      appLockEnabled: Boolean(parsed.appLockEnabled),
       workspaces: {
         INR: { ...createEmptyWorkspace(), ...parsed.workspaces.INR },
         BHD: { ...createEmptyWorkspace(), ...parsed.workspaces.BHD }
