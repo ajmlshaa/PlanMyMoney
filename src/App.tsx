@@ -17,6 +17,8 @@ import type {
   ChittyItem,
   CreditCardItem,
   CurrencyCode,
+  GoalAlgorithm,
+  GoalItem,
   LentBorrowedItem,
   LoanItem,
   PayLaterItem,
@@ -27,13 +29,14 @@ import type {
 import { loadAppState, saveAppState } from './storage';
 import { createEmptyWorkspace, createSampleAppState } from './data/sampleData';
 import type { DueEvent } from './utils/calculations';
-import { getMonthKey } from './utils/format';
+import { getMonthKey, newId, toIsoDate } from './utils/format';
 import { syncLocalDueNotifications } from './utils/notifications';
 import { authenticateWithPhoneLock, isPhoneLockAvailable } from './utils/biometric';
 import { LockScreen } from './components/LockScreen';
 
 import { DashboardScreen } from './screens/DashboardScreen';
 import { SpendsScreen } from './screens/SpendsScreen';
+import { GoalsScreen } from './screens/GoalsScreen';
 import { AccountsScreen } from './screens/AccountsScreen';
 import { CalendarScreen } from './screens/CalendarScreen';
 import { PayoffPlanScreen } from './screens/PayoffPlanScreen';
@@ -48,6 +51,7 @@ import { BackupScreen } from './screens/BackupScreen';
 const TOP_TABS: { id: ActiveView; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'spends', label: 'Spends' },
+  { id: 'goals', label: 'Goals' },
   { id: 'accounts', label: 'Accounts' },
   { id: 'calendar', label: 'Calendar' },
   { id: 'plan', label: 'Payoff Plan' },
@@ -217,6 +221,42 @@ export function App() {
       };
     });
     notify('Entry removed');
+  };
+
+  const handleContributeGoal = (
+    goalId: string,
+    amount: number,
+    accountId?: string,
+    note?: string
+  ) => {
+    updateWorkspace((prev) => ({
+      ...prev,
+      accounts: accountId
+        ? prev.accounts.map((a) =>
+            a.id === accountId
+              ? { ...a, balance: Math.max(0, Number((a.balance - amount).toFixed(3))) }
+              : a
+          )
+        : prev.accounts,
+      goals: prev.goals.map((g) => {
+        if (g.id !== goalId) return g;
+        return {
+          ...g,
+          savedAmount: Number((g.savedAmount + amount).toFixed(3)),
+          contributions: [
+            {
+              id: newId('gc'),
+              amount,
+              date: toIsoDate(today),
+              accountId,
+              note
+            },
+            ...g.contributions
+          ]
+        };
+      })
+    }));
+    notify('Goal contribution added');
   };
 
   const handleToggleDuePaid = (ev: DueEvent) => {
@@ -452,6 +492,33 @@ export function App() {
               today={today}
               onSaveTransaction={handleSaveTransaction}
               onDeleteTransaction={handleDeleteTransaction}
+            />
+          )}
+
+          {activeView === 'goals' && (
+            <GoalsScreen
+              ws={ws}
+              currency={currency}
+              today={today}
+              onUpdateGoalSettings={(budget: number, algorithm: GoalAlgorithm) =>
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  goalMonthlyBudget: budget,
+                  goalAlgorithm: algorithm
+                }))
+              }
+              onSaveGoal={(goal: GoalItem) => {
+                updateWorkspace((prev) => ({ ...prev, goals: upsertById(prev.goals, goal) }));
+                notify(`Saved goal: ${goal.name}`);
+              }}
+              onDeleteGoal={(id: string) => {
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  goals: prev.goals.filter((g) => g.id !== id)
+                }));
+                notify('Goal deleted');
+              }}
+              onContributeGoal={handleContributeGoal}
             />
           )}
 

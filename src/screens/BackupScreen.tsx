@@ -56,6 +56,12 @@ function buildReadableSummary(state: AppState): string {
       const inc = ws.transactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0);
       lines.push(`Daily Entries (${ws.transactions.length}): Spent ${formatMoney(spent, cur)} | Income ${formatMoney(inc, cur)}`);
     }
+    if (ws.goals.length > 0) {
+      lines.push('Goals:');
+      ws.goals.forEach((g) =>
+        lines.push(`  - ${g.name} [${g.priority}]: ${formatMoney(g.savedAmount, cur)} / ${formatMoney(g.targetAmount, cur)}`)
+      );
+    }
   });
   return lines.join('\n');
 }

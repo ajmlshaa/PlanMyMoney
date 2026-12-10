@@ -2,7 +2,7 @@ export type CurrencyCode = 'INR' | 'BHD';
 export type ThemeMode = 'dark' | 'light';
 export type PayoffStrategy = 'avalanche' | 'snowball';
 
-export type TopTab = 'dashboard' | 'spends' | 'accounts' | 'calendar' | 'plan' | 'emi';
+export type TopTab = 'dashboard' | 'spends' | 'goals' | 'accounts' | 'calendar' | 'plan' | 'emi';
 export type BottomTab = 'loans' | 'cards' | 'chitty' | 'paylater' | 'ious' | 'backup';
 export type ActiveView = TopTab | BottomTab;
 
@@ -112,6 +112,38 @@ export interface LentBorrowedItem {
   linkedAccountId?: string;
 }
 
+export type GoalPriority = 'high' | 'medium' | 'low';
+export type GoalAlgorithm = 'deadline-first' | 'priority-weighted' | 'smallest-first' | 'equal-split';
+
+export type GoalCategory =
+  | 'Emergency Fund'
+  | 'Gadget / Purchase'
+  | 'Travel'
+  | 'Vehicle'
+  | 'Home / Family'
+  | 'Debt Buffer'
+  | 'Custom';
+
+export interface GoalContribution {
+  id: string;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  accountId?: string;
+  note?: string;
+}
+
+export interface GoalItem {
+  id: string;
+  name: string;
+  category: GoalCategory;
+  targetAmount: number;
+  savedAmount: number;
+  targetDate: string; // YYYY-MM-DD
+  priority: GoalPriority;
+  linkedAccountId?: string;
+  contributions: GoalContribution[];
+}
+
 export interface WorkspaceData {
   accounts: BankAccount[];
   loans: LoanItem[];
@@ -120,6 +152,9 @@ export interface WorkspaceData {
   payLaters: PayLaterItem[];
   ious: LentBorrowedItem[];
   transactions: TransactionItem[];
+  goals: GoalItem[];
+  goalMonthlyBudget: number;
+  goalAlgorithm: GoalAlgorithm;
   payoffExtra: number;
   payoffStrategy: PayoffStrategy;
 }

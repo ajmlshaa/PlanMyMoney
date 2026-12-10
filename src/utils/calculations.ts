@@ -1,5 +1,9 @@
 import type {
   BankAccount,
+  CurrencyCode,
+  GoalAlgorithm,
+  GoalItem,
+  GoalPriority,
   PayoffStrategy,
   WorkspaceData
 } from '../types';
@@ -537,5 +541,244 @@ export function simulateEmiPrepayment(
     newTotalInterest: totalInterest,
     monthsSaved: Math.max(0, n - month),
     interestSaved: Math.max(0, baseTotalInterest - totalInterest)
+  };
+}
+
+export interface GoalPlanRow {
+  goal: GoalItem;
+  remaining: number;
+  progressPct: number;
+  recommendedThisMonth: number;
+  requiredMonthlyForDeadline: number;
+  monthsUntilDeadline: number;
+  projectedMonths: number | null;
+  projectedFinishLabel: string;
+  status: 'completed' | 'on-track' | 'behind' | 'unfunded';
+}
+
+export interface GoalSimulationResult {
+  totalTarget: number;
+  totalSaved: number;
+  totalRemaining: number;
+  overallPct: number;
+  monthlyBudget: number;
+  algorithm: GoalAlgorithm;
+  allGoalsFinishLabel: string;
+  rows: GoalPlanRow[];
+}
+
+const PRIORITY_WEIGHT: Record<GoalPriority, number> = {
+  high: 3,
+  medium: 2,
+  low: 1
+};
+
+function monthsBetweenDates(from: Date, toIso: string): number {
+  const target = parseIsoDate(toIso);
+  if (!target) return 12;
+  const diff =
+    (target.getFullYear() - from.getFullYear()) * 12 +
+    (target.getMonth() - from.getMonth());
+  return Math.max(1, diff);
+}
+
+function allocateMonthlyBudget(
+  active: { id: string; remaining: number; weight: number; orderKey: number }[],
+  budget: number,
+  algorithm: GoalAlgorithm,
+  roundStep: number
+): Map<string, number> {
+  const result = new Map<string, number>();
+  if (budget <= 0 || active.length === 0) return result;
+
+  let pool = budget;
+
+  if (algorithm === 'deadline-first' || algorithm === 'smallest-first') {
+    const ordered = [...active].sort((a, b) => a.orderKey - b.orderKey);
+    for (const g of ordered) {
+      if (pool <= 0.0001) break;
+      const alloc = Math.min(g.remaining, pool);
+      result.set(g.id, alloc);
+      pool -= alloc;
+    }
+    return result;
+  }
+
+  // Weighted or equal split with iterative water-filling so excess from small goals rolls over
+  const remainingCaps = new Map(active.map((g) => [g.id, g.remaining]));
+  const weights = new Map(
+    active.map((g) => [g.id, algorithm === 'priority-weighted' ? g.weight : 1])
+  );
+
+  let unresolved = active.map((g) => g.id);
+  for (let pass = 0; pass < active.length && pool > 0.0001 && unresolved.length > 0; pass++) {
+    const totalW = unresolved.reduce((s, id) => s + (weights.get(id) ?? 1), 0);
+    if (totalW <= 0) break;
+
+    let spentThisPass = 0;
+    const nextUnresolved: string[] = [];
+
+    for (const id of unresolved) {
+      const cap = remainingCaps.get(id) ?? 0;
+      if (cap <= 0.0001) continue;
+      const share = pool * ((weights.get(id) ?? 1) / totalW);
+      const rounded = roundStep >= 1 ? Math.floor(share) : Math.floor(share * 1000) / 1000;
+      const alloc = Math.min(cap, Math.max(0, rounded));
+      if (alloc > 0) {
+        result.set(id, (result.get(id) ?? 0) + alloc);
+        remainingCaps.set(id, cap - alloc);
+        spentThisPass += alloc;
+      }
+      if ((remainingCaps.get(id) ?? 0) > 0.0001) {
+        nextUnresolved.push(id);
+      }
+    }
+
+    pool -= spentThisPass;
+    if (spentThisPass <= 0.0001) {
+      // Assign leftover dust to the first unresolved item
+      for (const id of nextUnresolved) {
+        if (pool <= 0.0001) break;
+        const cap = remainingCaps.get(id) ?? 0;
+        const extra = Math.min(cap, pool);
+        result.set(id, (result.get(id) ?? 0) + extra);
+        remainingCaps.set(id, cap - extra);
+        pool -= extra;
+      }
+      break;
+    }
+    unresolved = nextUnresolved;
+  }
+
+  return result;
+}
+
+export function simulateGoalContributions(
+  ws: WorkspaceData,
+  currency: CurrencyCode,
+  today: Date
+): GoalSimulationResult {
+  const goals = ws.goals ?? [];
+  const budget = Math.max(0, ws.goalMonthlyBudget || 0);
+  const algorithm = ws.goalAlgorithm ?? 'priority-weighted';
+  const roundStep = currency === 'BHD' ? 0.001 : 1;
+
+  const totalTarget = goals.reduce((s, g) => s + Math.max(0, g.targetAmount), 0);
+  const totalSaved = goals.reduce((s, g) => s + Math.max(0, g.savedAmount), 0);
+  const totalRemaining = goals.reduce(
+    (s, g) => s + Math.max(0, g.targetAmount - g.savedAmount),
+    0
+  );
+  const overallPct = totalTarget > 0 ? Math.min(100, Math.round((totalSaved / totalTarget) * 100)) : 0;
+
+  if (goals.length === 0) {
+    return {
+      totalTarget: 0,
+      totalSaved: 0,
+      totalRemaining: 0,
+      overallPct: 0,
+      monthlyBudget: budget,
+      algorithm,
+      allGoalsFinishLabel: 'No goals yet',
+      rows: []
+    };
+  }
+
+  // Simulate month-by-month up to 120 months
+  const simState = goals.map((g) => ({
+    id: g.id,
+    remaining: Math.max(0, g.targetAmount - g.savedAmount),
+    weight: PRIORITY_WEIGHT[g.priority] ?? 2,
+    monthsUntil: monthsBetweenDates(today, g.targetDate),
+    completedMonth: Math.max(0, g.targetAmount - g.savedAmount) <= 0.0001 ? 0 : (null as number | null)
+  }));
+
+  let month1Alloc = new Map<string, number>();
+  const maxMonths = 120;
+
+  for (let m = 1; m <= maxMonths; m++) {
+    const active = simState
+      .filter((s) => s.remaining > 0.0001)
+      .map((s) => ({
+        id: s.id,
+        remaining: s.remaining,
+        weight: s.weight,
+        orderKey: algorithm === 'deadline-first' ? s.monthsUntil : s.remaining
+      }));
+
+    if (active.length === 0 || budget <= 0) break;
+
+    const alloc = allocateMonthlyBudget(active, budget, algorithm, roundStep);
+    if (m === 1) month1Alloc = alloc;
+
+    for (const s of simState) {
+      const add = alloc.get(s.id) ?? 0;
+      if (add > 0) {
+        s.remaining = Math.max(0, s.remaining - add);
+        if (s.remaining <= 0.0001) {
+          s.remaining = 0;
+          s.completedMonth = s.completedMonth ?? m;
+        }
+      }
+    }
+  }
+
+  const rows: GoalPlanRow[] = goals.map((g) => {
+    const remaining = Math.max(0, g.targetAmount - g.savedAmount);
+    const progressPct = g.targetAmount > 0 ? Math.min(100, Math.round((g.savedAmount / g.targetAmount) * 100)) : 0;
+    const monthsUntilDeadline = monthsBetweenDates(today, g.targetDate);
+    const requiredMonthlyForDeadline = remaining > 0 ? remaining / monthsUntilDeadline : 0;
+    const sim = simState.find((s) => s.id === g.id);
+    const projectedMonths = sim?.completedMonth ?? null;
+    const recommendedThisMonth = month1Alloc.get(g.id) ?? 0;
+
+    let status: GoalPlanRow['status'] = 'on-track';
+    if (remaining <= 0.0001) status = 'completed';
+    else if (budget <= 0 || projectedMonths === null) status = 'unfunded';
+    else if (projectedMonths > monthsUntilDeadline) status = 'behind';
+
+    const projectedFinishLabel =
+      remaining <= 0.0001
+        ? 'Completed'
+        : projectedMonths !== null
+        ? addMonthsLabel(today, projectedMonths)
+        : 'Set monthly budget';
+
+    return {
+      goal: g,
+      remaining,
+      progressPct,
+      recommendedThisMonth,
+      requiredMonthlyForDeadline,
+      monthsUntilDeadline,
+      projectedMonths,
+      projectedFinishLabel,
+      status
+    };
+  });
+
+  const activeProjected = rows
+    .filter((r) => r.remaining > 0.0001)
+    .map((r) => r.projectedMonths);
+
+  let allGoalsFinishLabel = 'All goals funded 🎉';
+  if (activeProjected.length > 0) {
+    if (activeProjected.some((m) => m === null)) {
+      allGoalsFinishLabel = budget <= 0 ? 'Set monthly budget' : '> 10 years';
+    } else {
+      const maxM = Math.max(...(activeProjected as number[]));
+      allGoalsFinishLabel = addMonthsLabel(today, maxM);
+    }
+  }
+
+  return {
+    totalTarget,
+    totalSaved,
+    totalRemaining,
+    overallPct,
+    monthlyBudget: budget,
+    algorithm,
+    allGoalsFinishLabel,
+    rows
   };
 }

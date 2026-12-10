@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { ArrowRight, Building2, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, Plus } from 'lucide-react';
+import { ArrowRight, Building2, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, Plus, Target } from 'lucide-react';
 import type { ActiveView, CurrencyCode, ExpenseCategory, TransactionItem, WorkspaceData } from '../types';
 import {
   computeWorkspaceSummary,
   getAccountCoverage,
   getMonthlyDueItems,
+  simulateGoalContributions,
   simulatePayoffPlan,
   type DueEvent
 } from '../utils/calculations';
@@ -50,6 +51,7 @@ export const DashboardScreen: React.FC<{
   const overdueDues = unpaidDues.filter((d) => d.isOverdue);
 
   const sim = simulatePayoffPlan(ws, ws.payoffExtra, ws.payoffStrategy, today);
+  const goalSim = simulateGoalContributions(ws, currency, today);
   const coverages = getAccountCoverage(ws, today.getFullYear(), today.getMonth(), today);
   const hasShortfall = coverages.some((c) => c.shortfall > 0);
 
@@ -258,6 +260,43 @@ export const DashboardScreen: React.FC<{
           </button>
         </div>
       </div>
+
+      {/* Goals Summary Card */}
+      {ws.goals.length > 0 && (
+        <div
+          className="rounded-2xl p-3.5 border space-y-2"
+          style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <Target size={15} style={{ color: 'var(--accent-bright)' }} />
+              <span className="text-xs font-bold">Goals ({ws.goals.length})</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('goals')}
+              className="text-[11px] font-semibold cursor-pointer"
+              style={{ color: 'var(--accent-bright)' }}
+            >
+              Contribution plan →
+            </button>
+          </div>
+          <div className="flex items-center justify-between text-xs">
+            <span className="tabular font-bold">
+              {formatMoney(goalSim.totalSaved, currency)} / {formatMoney(goalSim.totalTarget, currency)}
+            </span>
+            <span className="text-[11px] font-semibold" style={{ color: 'var(--accent-bright)' }}>
+              {goalSim.overallPct}% · {goalSim.allGoalsFinishLabel}
+            </span>
+          </div>
+          <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--surface-2)' }}>
+            <div
+              className="h-full rounded-full"
+              style={{ width: `${goalSim.overallPct}%`, background: 'var(--accent-bright)' }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Bank Accounts Cash vs Upcoming Dues Card */}
       <div

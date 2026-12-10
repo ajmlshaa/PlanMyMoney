@@ -10,6 +10,9 @@ export function createEmptyWorkspace(): WorkspaceData {
     payLaters: [],
     ious: [],
     transactions: [],
+    goals: [],
+    goalMonthlyBudget: 0,
+    goalAlgorithm: 'priority-weighted',
     payoffExtra: 0,
     payoffStrategy: 'avalanche'
   };
@@ -31,9 +34,16 @@ export function createSampleAppState(today = new Date()): AppState {
     return `${y}-${String(m + 1).padStart(2, '0')}-${String(clamped).padStart(2, '0')}`;
   };
 
+  const futureDate = (monthsAhead: number) => {
+    const d = new Date(today.getFullYear(), today.getMonth() + monthsAhead, 15);
+    return toIsoDate(d);
+  };
+
   const inrWorkspace: WorkspaceData = {
     payoffExtra: 3000,
     payoffStrategy: 'avalanche',
+    goalMonthlyBudget: 15000,
+    goalAlgorithm: 'priority-weighted',
     accounts: [
       {
         id: 'acc_hdfc',
@@ -209,12 +219,51 @@ export function createSampleAppState(today = new Date()): AppState {
         date: dayDate(-2),
         accountId: 'acc_hdfc'
       }
+    ],
+    goals: [
+      {
+        id: 'goal_inr_emergency',
+        name: 'Emergency Fund',
+        category: 'Emergency Fund',
+        targetAmount: 150000,
+        savedAmount: 45000,
+        targetDate: futureDate(10),
+        priority: 'high',
+        linkedAccountId: 'acc_sbi_nre',
+        contributions: [
+          { id: 'gc_1', amount: 15000, date: dayDate(-30), note: 'Monthly transfer' }
+        ]
+      },
+      {
+        id: 'goal_inr_trip',
+        name: 'Family Trip',
+        category: 'Travel',
+        targetAmount: 40000,
+        savedAmount: 18000,
+        targetDate: futureDate(4),
+        priority: 'medium',
+        linkedAccountId: 'acc_hdfc',
+        contributions: []
+      },
+      {
+        id: 'goal_inr_laptop',
+        name: 'Laptop Upgrade',
+        category: 'Gadget / Purchase',
+        targetAmount: 90000,
+        savedAmount: 20000,
+        targetDate: futureDate(14),
+        priority: 'low',
+        linkedAccountId: 'acc_hdfc',
+        contributions: []
+      }
     ]
   };
 
   const bhdWorkspace: WorkspaceData = {
     payoffExtra: 50,
     payoffStrategy: 'avalanche',
+    goalMonthlyBudget: 120,
+    goalAlgorithm: 'priority-weighted',
     accounts: [
       {
         id: 'acc_nbb',
@@ -353,6 +402,32 @@ export function createSampleAppState(today = new Date()): AppState {
         amount: 4.5,
         date: dayDate(-2),
         accountId: 'acc_bbk'
+      }
+    ],
+    goals: [
+      {
+        id: 'goal_bhd_reserve',
+        name: 'Emergency Reserve',
+        category: 'Emergency Fund',
+        targetAmount: 1500,
+        savedAmount: 600,
+        targetDate: futureDate(9),
+        priority: 'high',
+        linkedAccountId: 'acc_bbk',
+        contributions: [
+          { id: 'gc_b1', amount: 120, date: dayDate(-30), note: 'Salary day transfer' }
+        ]
+      },
+      {
+        id: 'goal_bhd_flight',
+        name: 'Annual Flight Tickets',
+        category: 'Travel',
+        targetAmount: 350,
+        savedAmount: 120,
+        targetDate: futureDate(5),
+        priority: 'medium',
+        linkedAccountId: 'acc_nbb',
+        contributions: []
       }
     ]
   };
