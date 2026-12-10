@@ -20,13 +20,23 @@ jobs:
           cache: 'npm'
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Ensure Android SDK & Accept Licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          SDKMGR=$(find "$SDK_DIR" -name "sdkmanager" -type f 2>/dev/null | head -n 1 || true)
+          if [ -n "$SDKMGR" ]; then
+            yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+          else
+            echo "sdkmanager not found under $SDK_DIR"
+            exit 1
+          fi
 
       - name: Install dependencies & build web bundle
         run: |
@@ -67,16 +77,18 @@ jobs:
             echo "mode=ephemeral" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Build Signed Release APK
+      - name: Build Signed Release APK & AAB
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease bundleRelease
 
-      - name: Rename APK Artifact
+      - name: Package Build Outputs
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk \
              Plan-My-Money-v1.0.0-release.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab \
+             Plan-My-Money-v1.0.0-release.aab
 
       - name: Upload Signed Release APK
         uses: actions/upload-artifact@v4
@@ -85,11 +97,18 @@ jobs:
           path: Plan-My-Money-v1.0.0-release.apk
           retention-days: 30
 
+      - name: Upload Signed Play Store AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: Plan-My-Money-v1.0.0-release-aab
+          path: Plan-My-Money-v1.0.0-release.aab
+          retention-days: 30
+
       - name: Summary
         run: |
-          echo "### Plan My Money v1.0.0 APK Built" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Plan My Money v1.0.0 Built (APK + AAB)" >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ steps.keystore.outputs.mode }}" = "ephemeral" ]; then
-            echo "Signed with an ephemeral CI keystore (great for direct phone testing/sideloading). Before publishing updates to Google Play, configure persistent repository secrets: ANDROID_KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD." >> "$GITHUB_STEP_SUMMARY"
+            echo "Signed with an ephemeral CI keystore (great for direct phone testing). Before uploading the .aab to Google Play, configure persistent repository secrets: ANDROID_KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Signed with your persistent repository keystore secret." >> "$GITHUB_STEP_SUMMARY"
           fi
