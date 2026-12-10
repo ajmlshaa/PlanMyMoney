@@ -9,9 +9,13 @@ export const CardsScreen: React.FC<{
   currency: CurrencyCode;
   onSaveCard: (card: CreditCardItem) => void;
   onDeleteCard: (id: string) => void;
-}> = ({ ws, currency, onSaveCard, onDeleteCard }) => {
+  onPayCard: (cardId: string, amount: number, accountId?: string) => void;
+}> = ({ ws, currency, onSaveCard, onDeleteCard, onPayCard }) => {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<CreditCardItem | null>(null);
+  const [payingCard, setPayingCard] = useState<CreditCardItem | null>(null);
+  const [payAmount, setPayAmount] = useState('');
+  const [payAccountId, setPayAccountId] = useState('');
 
   const [name, setName] = useState('');
   const [issuer, setIssuer] = useState('');
@@ -170,6 +174,23 @@ export const CardsScreen: React.FC<{
                     <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: barColor }} />
                   </div>
                 </div>
+
+                {c.balance > 0 && (
+                  <div className="pt-2 border-t flex justify-end" style={{ borderColor: 'var(--border)' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPayingCard(c);
+                        setPayAmount(currency === 'BHD' ? c.balance.toFixed(3) : String(Math.round(c.balance)));
+                        setPayAccountId(c.linkedAccountId ?? ws.accounts[0]?.id ?? '');
+                      }}
+                      className="text-xs font-bold px-3 py-1.5 rounded-xl cursor-pointer"
+                      style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+                    >
+                      + Pay Bill / Partial
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -301,6 +322,87 @@ export const CardsScreen: React.FC<{
             {editing ? 'Save Changes' : 'Add Credit Card'}
           </button>
         </form>
+      </ModalSheet>
+
+      <ModalSheet
+        open={Boolean(payingCard)}
+        title={payingCard ? `Pay ${payingCard.name}` : 'Pay Card'}
+        onClose={() => setPayingCard(null)}
+      >
+        {payingCard && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const num = Math.max(0, Number(payAmount) || 0);
+              if (num <= 0) return;
+              onPayCard(payingCard.id, num, payAccountId || undefined);
+              setPayingCard(null);
+            }}
+          >
+            <div className="flex gap-2 mb-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const min = payingCard.balance * (payingCard.minDuePercent / 100);
+                  setPayAmount(currency === 'BHD' ? min.toFixed(3) : String(Math.round(min)));
+                }}
+                className="flex-1 py-1.5 rounded-xl text-xs font-bold border cursor-pointer"
+                style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}
+              >
+                Min Due
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setPayAmount(
+                    currency === 'BHD'
+                      ? payingCard.balance.toFixed(3)
+                      : String(Math.round(payingCard.balance))
+                  )
+                }
+                className="flex-1 py-1.5 rounded-xl text-xs font-bold border cursor-pointer"
+                style={{ background: 'var(--surface-2)', borderColor: 'var(--border-strong)', color: 'var(--accent-bright)' }}
+              >
+                Full Bill
+              </button>
+            </div>
+            <Field label={`Payment Amount (${currency})`}>
+              <input
+                required
+                autoFocus
+                type="number"
+                step={currency === 'BHD' ? '0.001' : '1'}
+                min="0.001"
+                className={`${inputClass} text-lg font-extrabold tabular`}
+                style={inputStyle}
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+              />
+            </Field>
+            <Field label="Deduct From Bank Account (Optional)">
+              <select
+                className={inputClass}
+                style={inputStyle}
+                value={payAccountId}
+                onChange={(e) => setPayAccountId(e.target.value)}
+              >
+                <option value="">Update card bill only</option>
+                {ws.accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({formatMoney(a.balance, currency)})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl font-bold text-sm mt-1 cursor-pointer"
+              style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+            >
+              Record Card Payment
+            </button>
+          </form>
+        )}
       </ModalSheet>
     </div>
   );

@@ -8,9 +8,12 @@ export function createEmptyWorkspace(): WorkspaceData {
     cards: [],
     chitties: [],
     payLaters: [],
+    recurringBills: [],
     ious: [],
     transactions: [],
     goals: [],
+    monthlyIncome: 0,
+    categoryBudgets: {},
     goalMonthlyBudget: 0,
     goalAlgorithm: 'priority-weighted',
     payoffExtra: 0,
@@ -42,6 +45,12 @@ export function createSampleAppState(today = new Date()): AppState {
   const inrWorkspace: WorkspaceData = {
     payoffExtra: 3000,
     payoffStrategy: 'avalanche',
+    monthlyIncome: 85000,
+    categoryBudgets: {
+      'Tea & Coffee': 1500,
+      'Food & Dining': 6000,
+      'Entertainment': 2500
+    },
     goalMonthlyBudget: 15000,
     goalAlgorithm: 'priority-weighted',
     accounts: [
@@ -167,6 +176,26 @@ export function createSampleAppState(today = new Date()): AppState {
         linkedAccountId: 'acc_hdfc'
       }
     ],
+    recurringBills: [
+      {
+        id: 'bill_wifi',
+        title: 'Fiber Wi-Fi',
+        category: 'Internet & Mobile',
+        amount: 999,
+        dueDay: 12,
+        linkedAccountId: 'acc_hdfc',
+        paidPeriods: []
+      },
+      {
+        id: 'bill_sip',
+        title: 'Nifty 50 SIP',
+        category: 'SIP / Investment',
+        amount: 5000,
+        dueDay: 7,
+        linkedAccountId: 'acc_sbi_nre',
+        paidPeriods: [currentMonth]
+      }
+    ],
     ious: [
       {
         id: 'iou_rahul',
@@ -262,6 +291,12 @@ export function createSampleAppState(today = new Date()): AppState {
   const bhdWorkspace: WorkspaceData = {
     payoffExtra: 50,
     payoffStrategy: 'avalanche',
+    monthlyIncome: 650,
+    categoryBudgets: {
+      'Tea & Coffee': 10,
+      'Food & Dining': 45,
+      'Entertainment': 20
+    },
     goalMonthlyBudget: 120,
     goalAlgorithm: 'priority-weighted',
     accounts: [
@@ -360,6 +395,26 @@ export function createSampleAppState(today = new Date()): AppState {
         urgent: false,
         paid: false,
         linkedAccountId: 'acc_nbb'
+      }
+    ],
+    recurringBills: [
+      {
+        id: 'bill_bhd_rent',
+        title: 'Flat Rent',
+        category: 'Rent',
+        amount: 160,
+        dueDay: 1,
+        linkedAccountId: 'acc_nbb',
+        paidPeriods: [currentMonth]
+      },
+      {
+        id: 'bill_bhd_batelco',
+        title: 'Batelco Fiber & Mobile',
+        category: 'Internet & Mobile',
+        amount: 18.5,
+        dueDay: 14,
+        linkedAccountId: 'acc_nbb',
+        paidPeriods: []
       }
     ],
     ious: [

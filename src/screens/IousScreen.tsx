@@ -11,9 +11,13 @@ export const IousScreen: React.FC<{
   onSaveIou: (item: LentBorrowedItem) => void;
   onDeleteIou: (id: string) => void;
   onToggleSettled: (id: string) => void;
-}> = ({ ws, currency, today, onSaveIou, onDeleteIou, onToggleSettled }) => {
+  onPartialPayIou: (id: string, amount: number, accountId?: string) => void;
+}> = ({ ws, currency, today, onSaveIou, onDeleteIou, onToggleSettled, onPartialPayIou }) => {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<LentBorrowedItem | null>(null);
+  const [partialIou, setPartialIou] = useState<LentBorrowedItem | null>(null);
+  const [partialAmt, setPartialAmt] = useState('');
+  const [partialAccId, setPartialAccId] = useState('');
 
   const [direction, setDirection] = useState<'lent' | 'borrowed'>('borrowed');
   const [person, setPerson] = useState('');
@@ -149,23 +153,45 @@ export const IousScreen: React.FC<{
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onToggleSettled(item.id)}
-                    className="text-xs font-bold px-3 py-1.5 rounded-xl flex items-center gap-1 cursor-pointer"
-                    style={{
-                      background: item.settled ? 'rgba(74,222,128,0.16)' : 'var(--accent)',
-                      color: item.settled ? 'var(--accent-bright)' : 'var(--accent-fg)'
-                    }}
-                  >
-                    {item.settled ? (
-                      <>
-                        <Check size={13} /> Settled
-                      </>
-                    ) : (
-                      'Mark settled'
+                  <div className="flex items-center gap-1.5">
+                    {!item.settled && item.balance > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPartialIou(item);
+                          setPartialAmt(
+                            currency === 'BHD' ? item.balance.toFixed(3) : String(Math.round(item.balance))
+                          );
+                          setPartialAccId(item.linkedAccountId ?? ws.accounts[0]?.id ?? '');
+                        }}
+                        className="text-xs font-bold px-2.5 py-1.5 rounded-xl border cursor-pointer"
+                        style={{
+                          background: 'var(--surface-2)',
+                          borderColor: 'var(--border-strong)',
+                          color: 'var(--accent-bright)'
+                        }}
+                      >
+                        + Partial
+                      </button>
                     )}
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleSettled(item.id)}
+                      className="text-xs font-bold px-3 py-1.5 rounded-xl flex items-center gap-1 cursor-pointer"
+                      style={{
+                        background: item.settled ? 'rgba(74,222,128,0.16)' : 'var(--accent)',
+                        color: item.settled ? 'var(--accent-bright)' : 'var(--accent-fg)'
+                      }}
+                    >
+                      {item.settled ? (
+                        <>
+                          <Check size={13} /> Settled
+                        </>
+                      ) : (
+                        'Mark settled'
+                      )}
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -259,6 +285,72 @@ export const IousScreen: React.FC<{
             {editing ? 'Save Changes' : 'Add Entry'}
           </button>
         </form>
+      </ModalSheet>
+
+      <ModalSheet
+        open={Boolean(partialIou)}
+        title={
+          partialIou
+            ? partialIou.direction === 'lent'
+              ? `Received from ${partialIou.person}`
+              : `Repaid to ${partialIou.person}`
+            : 'Partial Payment'
+        }
+        onClose={() => setPartialIou(null)}
+      >
+        {partialIou && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const amt = Math.max(0, Number(partialAmt) || 0);
+              if (amt <= 0) return;
+              onPartialPayIou(partialIou.id, amt, partialAccId || undefined);
+              setPartialIou(null);
+            }}
+          >
+            <Field label={`Amount (${currency}) · Remaining: ${formatMoney(partialIou.balance, currency)}`}>
+              <input
+                required
+                autoFocus
+                type="number"
+                step={currency === 'BHD' ? '0.001' : '1'}
+                min="0.001"
+                className={`${inputClass} text-lg font-extrabold tabular`}
+                style={inputStyle}
+                value={partialAmt}
+                onChange={(e) => setPartialAmt(e.target.value)}
+              />
+            </Field>
+            <Field
+              label={
+                partialIou.direction === 'lent'
+                  ? 'Add to Bank Account (Optional)'
+                  : 'Deduct From Bank Account (Optional)'
+              }
+            >
+              <select
+                className={inputClass}
+                style={inputStyle}
+                value={partialAccId}
+                onChange={(e) => setPartialAccId(e.target.value)}
+              >
+                <option value="">Update IOU balance only</option>
+                {ws.accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({formatMoney(a.balance, currency)})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl font-bold text-sm mt-1 cursor-pointer"
+              style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+            >
+              Save Partial Payment
+            </button>
+          </form>
+        )}
       </ModalSheet>
     </div>
   );

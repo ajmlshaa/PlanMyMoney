@@ -8,7 +8,8 @@ import {
   Download,
   Sun,
   Moon,
-  Lock
+  Lock,
+  Plus
 } from 'lucide-react';
 import type {
   ActiveView,
@@ -17,12 +18,14 @@ import type {
   ChittyItem,
   CreditCardItem,
   CurrencyCode,
+  ExpenseCategory,
   GoalAlgorithm,
   GoalItem,
   LentBorrowedItem,
   LoanItem,
   PayLaterItem,
   PayoffStrategy,
+  RecurringBillItem,
   TransactionItem,
   WorkspaceData
 } from './types';
@@ -33,6 +36,7 @@ import { getMonthKey, newId, toIsoDate } from './utils/format';
 import { syncLocalDueNotifications } from './utils/notifications';
 import { authenticateWithPhoneLock, isPhoneLockAvailable } from './utils/biometric';
 import { LockScreen } from './components/LockScreen';
+import { QuickEntryModal } from './components/QuickEntryModal';
 
 import { DashboardScreen } from './screens/DashboardScreen';
 import { SpendsScreen } from './screens/SpendsScreen';
@@ -62,7 +66,7 @@ const BOTTOM_TABS: { id: ActiveView; label: string; icon: React.FC<{ size?: numb
   { id: 'loans', label: 'Loans', icon: Wallet },
   { id: 'cards', label: 'Cards', icon: CreditCard },
   { id: 'chitty', label: 'Chitty', icon: Coins },
-  { id: 'paylater', label: 'Pay Later', icon: CalendarClock },
+  { id: 'paylater', label: 'Bills', icon: CalendarClock },
   { id: 'ious', label: 'Lent/Owe', icon: Users },
   { id: 'backup', label: 'Backup', icon: Download }
 ];
@@ -71,6 +75,7 @@ export function App() {
   const [state, setState] = useState<AppState>(() => loadAppState());
   const [locked, setLocked] = useState<boolean>(() => loadAppState().appLockEnabled);
   const [activeView, setActiveView] = useState<ActiveView>('dashboard');
+  const [fabOpen, setFabOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [today] = useState(() => new Date());
 
@@ -259,21 +264,88 @@ export function App() {
     notify('Goal contribution added');
   };
 
+  const handlePayCard = (cardId: string, amount: number, accountId?: string) => {
+    updateWorkspace((prev) => ({
+      ...prev,
+      accounts: accountId
+        ? prev.accounts.map((a) =>
+            a.id === accountId
+              ? { ...a, balance: Math.max(0, Number((a.balance - amount).toFixed(3))) }
+              : a
+          )
+        : prev.accounts,
+      cards: prev.cards.map((c) =>
+        c.id === cardId
+          ? { ...c, balance: Math.max(0, Number((c.balance - amount).toFixed(3))) }
+          : c
+      )
+    }));
+    notify('Card payment recorded');
+  };
+
+  const handlePartialPayIou = (id: string, amount: number, accountId?: string) => {
+    updateWorkspace((prev) => {
+      const target = prev.ious.find((i) => i.id === id);
+      if (!target) return prev;
+      const applied = Math.min(target.balance, amount);
+      const bankDelta = target.direction === 'lent' ? applied : -applied;
+
+      return {
+        ...prev,
+        accounts: accountId
+          ? prev.accounts.map((a) =>
+              a.id === accountId
+                ? { ...a, balance: Math.max(0, Number((a.balance + bankDelta).toFixed(3))) }
+                : a
+            )
+          : prev.accounts,
+        ious: prev.ious.map((i) => {
+          if (i.id !== id) return i;
+          const nextBal = Math.max(0, Number((i.balance - applied).toFixed(3)));
+          return {
+            ...i,
+            balance: nextBal,
+            settled: nextBal <= 0.0001
+          };
+        })
+      };
+    });
+    notify('Partial payment saved');
+  };
+
   const handleToggleDuePaid = (ev: DueEvent) => {
     const monthKey = getMonthKey(
       Number(ev.dueDateIso.slice(0, 4)),
       Number(ev.dueDateIso.slice(5, 7)) - 1
     );
+    const direction = ev.isPaid ? -1 : 1; // 1 = marking paid, -1 = unmarking
 
     updateWorkspace((prev) => {
+      let nextAccounts = prev.accounts;
+      if (ev.linkedAccountId) {
+        const bankDelta = (ev.isReceivable ? 1 : -1) * ev.amount * direction;
+        nextAccounts = prev.accounts.map((a) =>
+          a.id === ev.linkedAccountId
+            ? { ...a, balance: Math.max(0, Number((a.balance + bankDelta).toFixed(3))) }
+            : a
+        );
+      }
+
       if (ev.sourceType === 'loan') {
         return {
           ...prev,
+          accounts: nextAccounts,
           loans: prev.loans.map((l) => {
             if (l.id !== ev.sourceId) return l;
             const has = l.paidPeriods.includes(monthKey);
+            const monthlyInt = l.balance * (l.interestRate / 12 / 100);
+            const principalPortion = Math.max(0, ev.amount - (direction === 1 ? monthlyInt : 0));
             return {
               ...l,
+              balance: Math.max(
+                0,
+                Number((l.balance - principalPortion * direction).toFixed(3))
+              ),
               paidPeriods: has
                 ? l.paidPeriods.filter((p) => p !== monthKey)
                 : [...l.paidPeriods, monthKey]
@@ -284,11 +356,13 @@ export function App() {
       if (ev.sourceType === 'card') {
         return {
           ...prev,
+          accounts: nextAccounts,
           cards: prev.cards.map((c) => {
             if (c.id !== ev.sourceId) return c;
             const has = c.paidPeriods.includes(monthKey);
             return {
               ...c,
+              balance: Math.max(0, Number((c.balance - ev.amount * direction).toFixed(3))),
               paidPeriods: has
                 ? c.paidPeriods.filter((p) => p !== monthKey)
                 : [...c.paidPeriods, monthKey]
@@ -299,6 +373,7 @@ export function App() {
       if (ev.sourceType === 'chitty') {
         return {
           ...prev,
+          accounts: nextAccounts,
           chitties: prev.chitties.map((ch) => {
             if (ch.id !== ev.sourceId) return ch;
             const has = ch.paidPeriods.includes(monthKey);
@@ -317,20 +392,42 @@ export function App() {
       if (ev.sourceType === 'paylater') {
         return {
           ...prev,
+          accounts: nextAccounts,
           payLaters: prev.payLaters.map((p) =>
             p.id === ev.sourceId ? { ...p, paid: !p.paid } : p
           )
         };
       }
+      if (ev.sourceType === 'bill') {
+        return {
+          ...prev,
+          accounts: nextAccounts,
+          recurringBills: (prev.recurringBills ?? []).map((b) => {
+            if (b.id !== ev.sourceId) return b;
+            const has = b.paidPeriods.includes(monthKey);
+            return {
+              ...b,
+              paidPeriods: has
+                ? b.paidPeriods.filter((p) => p !== monthKey)
+                : [...b.paidPeriods, monthKey]
+            };
+          })
+        };
+      }
       return {
         ...prev,
+        accounts: nextAccounts,
         ious: prev.ious.map((i) =>
           i.id === ev.sourceId ? { ...i, settled: !i.settled } : i
         )
       };
     });
 
-    notify(ev.isPaid ? `Unmarked ${ev.title}` : `Marked ${ev.title} as ${ev.isReceivable ? 'settled' : 'paid'}`);
+    notify(
+      ev.isPaid
+        ? `Unmarked ${ev.title}`
+        : `Marked ${ev.title} as ${ev.isReceivable ? 'settled' : 'paid'}`
+    );
   };
 
   const handleToggleAppLock = async () => {
@@ -492,6 +589,17 @@ export function App() {
               today={today}
               onSaveTransaction={handleSaveTransaction}
               onDeleteTransaction={handleDeleteTransaction}
+              onUpdateBudgetSettings={(
+                monthlyIncome: number,
+                categoryBudgets: Partial<Record<ExpenseCategory, number>>
+              ) => {
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  monthlyIncome,
+                  categoryBudgets
+                }));
+                notify('Monthly income & budgets updated');
+              }}
             />
           )}
 
@@ -601,6 +709,7 @@ export function App() {
                 }));
                 notify('Card deleted');
               }}
+              onPayCard={handlePayCard}
             />
           )}
 
@@ -641,14 +750,65 @@ export function App() {
                 }));
                 notify('Pay Later removed');
               }}
-              onTogglePaid={(id: string) =>
+              onTogglePaid={(id: string) => {
+                const pl = ws.payLaters.find((p) => p.id === id);
+                if (!pl) return;
+                const dir = pl.paid ? -1 : 1;
                 updateWorkspace((prev) => ({
                   ...prev,
+                  accounts: pl.linkedAccountId
+                    ? prev.accounts.map((a) =>
+                        a.id === pl.linkedAccountId
+                          ? { ...a, balance: Math.max(0, Number((a.balance - pl.amount * dir).toFixed(3))) }
+                          : a
+                      )
+                    : prev.accounts,
                   payLaters: prev.payLaters.map((p) =>
                     p.id === id ? { ...p, paid: !p.paid } : p
                   )
-                }))
-              }
+                }));
+              }}
+              onSaveBill={(bill: RecurringBillItem) => {
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  recurringBills: upsertById(prev.recurringBills ?? [], bill)
+                }));
+                notify(`Saved ${bill.title}`);
+              }}
+              onDeleteBill={(id: string) => {
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  recurringBills: (prev.recurringBills ?? []).filter((b) => b.id !== id)
+                }));
+                notify('Recurring bill removed');
+              }}
+              onToggleBillPaid={(id: string) => {
+                const bill = (ws.recurringBills ?? []).find((b) => b.id === id);
+                if (!bill) return;
+                const monthKey = getMonthKey(today.getFullYear(), today.getMonth());
+                const wasPaid = bill.paidPeriods.includes(monthKey);
+                const dir = wasPaid ? -1 : 1;
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  accounts: bill.linkedAccountId
+                    ? prev.accounts.map((a) =>
+                        a.id === bill.linkedAccountId
+                          ? { ...a, balance: Math.max(0, Number((a.balance - bill.amount * dir).toFixed(3))) }
+                          : a
+                      )
+                    : prev.accounts,
+                  recurringBills: (prev.recurringBills ?? []).map((b) =>
+                    b.id === id
+                      ? {
+                          ...b,
+                          paidPeriods: wasPaid
+                            ? b.paidPeriods.filter((p) => p !== monthKey)
+                            : [...b.paidPeriods, monthKey]
+                        }
+                      : b
+                  )
+                }));
+              }}
             />
           )}
 
@@ -676,6 +836,7 @@ export function App() {
                   )
                 }))
               }
+              onPartialPayIou={handlePartialPayIou}
             />
           )}
 
@@ -726,6 +887,29 @@ export function App() {
           )}
         </main>
 
+        {/* Universal Floating Quick-Add Button */}
+        {activeView !== 'backup' && (
+          <button
+            type="button"
+            onClick={() => setFabOpen(true)}
+            className="fixed bottom-20 right-4 sm:right-[calc(50%-13rem+1rem)] z-30 w-12 h-12 rounded-full shadow-xl flex items-center justify-center cursor-pointer transition active:scale-95 no-print"
+            style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+            title="Quick Add Spend or Income"
+          >
+            <Plus size={22} />
+          </button>
+        )}
+
+        <QuickEntryModal
+          open={fabOpen}
+          currency={currency}
+          accounts={ws.accounts}
+          cards={ws.cards}
+          today={today}
+          onClose={() => setFabOpen(false)}
+          onSave={handleSaveTransaction}
+        />
+
         {/* Toast Feedback */}
         {toast && (
           <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full text-xs font-bold shadow-lg border no-print"
@@ -751,15 +935,25 @@ export function App() {
           {BOTTOM_TABS.map((t) => {
             const Icon = t.icon;
             const isActive = activeView === t.id;
+            const showBackupDot =
+              t.id === 'backup' &&
+              (!state.lastBackupAt ||
+                Date.now() - new Date(state.lastBackupAt).getTime() > 7 * 24 * 60 * 60 * 1000);
+
             return (
               <button
                 key={t.id}
                 type="button"
                 onClick={() => setActiveView(t.id)}
-                className="flex flex-col items-center justify-center gap-1 cursor-pointer transition"
+                className="flex flex-col items-center justify-center gap-1 cursor-pointer transition relative"
                 style={{ color: isActive ? 'var(--accent-bright)' : 'var(--muted)' }}
               >
-                <Icon size={19} />
+                <div className="relative">
+                  <Icon size={19} />
+                  {showBackupDot && (
+                    <span className="absolute -top-0.5 -right-1 w-2 h-2 rounded-full bg-amber-400" />
+                  )}
+                </div>
                 <span className={`text-[10.5px] ${isActive ? 'font-extrabold' : 'font-semibold'}`}>
                   {t.label}
                 </span>

@@ -18,7 +18,7 @@ export interface CategorySlice {
 
 export interface DueEvent {
   id: string;
-  sourceType: 'loan' | 'card' | 'chitty' | 'paylater' | 'iou';
+  sourceType: 'loan' | 'card' | 'chitty' | 'paylater' | 'bill' | 'iou';
   sourceId: string;
   title: string;
   subtitle: string;
@@ -223,6 +223,28 @@ export function getMonthlyDueItems(
         linkedAccountId: pl.linkedAccountId
       });
     }
+  }
+
+  for (const bill of ws.recurringBills ?? []) {
+    if (bill.amount <= 0) continue;
+    const day = clampDayForMonth(bill.dueDay, year, monthIndex);
+    const dueDate = new Date(year, monthIndex, day);
+    const isPaid = bill.paidPeriods.includes(monthKey);
+    events.push({
+      id: `bill_${bill.id}_${monthKey}`,
+      sourceType: 'bill',
+      sourceId: bill.id,
+      title: bill.title,
+      subtitle: bill.category,
+      categoryLabel: 'Bill',
+      amount: bill.amount,
+      day,
+      dueDateIso: `${monthKey}-${String(day).padStart(2, '0')}`,
+      isPaid,
+      isOverdue: !isPaid && dueDate < todayMidnight,
+      isReceivable: false,
+      linkedAccountId: bill.linkedAccountId
+    });
   }
 
   for (const iou of ws.ious) {
@@ -780,5 +802,42 @@ export function simulateGoalContributions(
     algorithm,
     allGoalsFinishLabel,
     rows
+  };
+}
+
+export interface MonthlyCashflowSummary {
+  monthlyIncome: number;
+  fixedCommitments: number;
+  goalBudget: number;
+  dailySpends: number;
+  freeCashLeft: number;
+}
+
+export function computeMonthlyCashflow(ws: WorkspaceData, today: Date): MonthlyCashflowSummary {
+  const monthlyIncome = Math.max(0, ws.monthlyIncome || 0);
+  const loanEmis = ws.loans
+    .filter((l) => l.balance > 0)
+    .reduce((s, l) => s + Math.min(l.emi, l.balance), 0);
+  const chittyTotal = ws.chitties
+    .filter((c) => c.paidMonths < c.totalMonths)
+    .reduce((s, c) => s + c.installment, 0);
+  const billsTotal = (ws.recurringBills ?? []).reduce((s, b) => s + b.amount, 0);
+  const fixedCommitments = loanEmis + chittyTotal + billsTotal;
+  const goalBudget = Math.max(0, ws.goalMonthlyBudget || 0);
+
+  const dailySpends = (ws.transactions ?? [])
+    .filter((tx) => {
+      if (tx.type !== 'expense') return false;
+      const d = parseIsoDate(tx.date);
+      return d && d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth();
+    })
+    .reduce((s, tx) => s + tx.amount, 0);
+
+  return {
+    monthlyIncome,
+    fixedCommitments,
+    goalBudget,
+    dailySpends,
+    freeCashLeft: monthlyIncome - fixedCommitments - goalBudget - dailySpends
   };
 }

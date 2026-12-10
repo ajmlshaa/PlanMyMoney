@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import { Download, Upload, Printer, Sparkles, Trash2, Lock, Bell, Copy, ClipboardPaste, Fingerprint } from 'lucide-react';
+import { Download, Upload, Printer, Sparkles, Trash2, Lock, Bell, Copy, ClipboardPaste, Fingerprint, FileSpreadsheet, AlertTriangle } from 'lucide-react';
 import type { AppState, CurrencyCode } from '../types';
 import { exportBackupJson, parseBackupJson } from '../storage';
 import { computeWorkspaceSummary } from '../utils/calculations';
@@ -64,6 +64,42 @@ function buildReadableSummary(state: AppState): string {
     }
   });
   return lines.join('\n');
+}
+
+function buildCsvExport(state: AppState): string {
+  const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows: string[] = ['Workspace,Section,Title,Category,Date,Amount,Notes'];
+
+  (['INR', 'BHD'] as CurrencyCode[]).forEach((cur) => {
+    const ws = state.workspaces[cur];
+    ws.transactions.forEach((tx) => {
+      rows.push(
+        [
+          esc(cur),
+          esc(tx.type === 'income' ? 'Income' : 'Spend'),
+          esc(tx.title),
+          esc(tx.category),
+          esc(tx.date),
+          esc(tx.amount),
+          esc(tx.notes ?? '')
+        ].join(',')
+      );
+    });
+    ws.loans.forEach((l) => {
+      rows.push([esc(cur), esc('Loan'), esc(l.name), esc(l.category), esc(`Due ${l.dueDay}`), esc(l.balance), esc(l.lender)].join(','));
+    });
+    ws.cards.forEach((c) => {
+      rows.push([esc(cur), esc('Credit Card'), esc(c.name), esc('Card'), esc(`Due ${c.dueDay}`), esc(c.balance), esc(`Limit ${c.limit}`)].join(','));
+    });
+    (ws.recurringBills ?? []).forEach((b) => {
+      rows.push([esc(cur), esc('Recurring Bill'), esc(b.title), esc(b.category), esc(`Due ${b.dueDay}`), esc(b.amount), esc('')].join(','));
+    });
+    ws.goals.forEach((g) => {
+      rows.push([esc(cur), esc('Goal'), esc(g.name), esc(g.category), esc(g.targetDate), esc(g.savedAmount), esc(`Target ${g.targetAmount}`)].join(','));
+    });
+  });
+
+  return rows.join('\n');
 }
 
 export const BackupScreen: React.FC<{
@@ -219,6 +255,47 @@ export const BackupScreen: React.FC<{
     const res = await sendTestNotification();
     onNotify(res.message);
   };
+
+  const handleExportCsv = async () => {
+    const csv = buildCsvExport(state);
+    const fileName = `plan-my-money-${new Date().toISOString().slice(0, 10)}.csv`;
+
+    if (Capacitor.isNativePlatform()) {
+      try {
+        const cached = await Filesystem.writeFile({
+          path: fileName,
+          data: csv,
+          directory: Directory.Cache,
+          encoding: Encoding.UTF8
+        });
+        await Share.share({
+          title: 'Plan My Money CSV',
+          files: [cached.uri],
+          dialogTitle: 'Open in Excel / Sheets or save CSV'
+        });
+        onNotify('CSV exported');
+        return;
+      } catch {
+        onNotify('Could not export CSV');
+        return;
+      }
+    }
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    onNotify('CSV downloaded');
+  };
+
+  const backupStale =
+    !state.lastBackupAt ||
+    Date.now() - new Date(state.lastBackupAt).getTime() > 7 * 24 * 60 * 60 * 1000;
 
   const lastBackupLabel = state.lastBackupAt
     ? new Date(state.lastBackupAt).toLocaleString()
@@ -389,6 +466,20 @@ export const BackupScreen: React.FC<{
           No login required. Your <strong>India (INR)</strong> and <strong>Bahrain (BHD)</strong> data are saved only in this device storage. Export a backup occasionally before uninstalling or switching phones.
         </p>
 
+        {backupStale && (
+          <div
+            className="rounded-xl p-2.5 border flex items-center gap-2 text-xs font-semibold"
+            style={{ background: 'rgba(251, 191, 36, 0.1)', borderColor: 'rgba(251, 191, 36, 0.35)', color: 'var(--warn)' }}
+          >
+            <AlertTriangle size={14} className="shrink-0" />
+            <span>
+              {state.lastBackupAt
+                ? 'Last backup was over 7 days ago—save a fresh copy!'
+                : 'No backup saved yet—export a copy to stay safe.'}
+            </span>
+          </div>
+        )}
+
         <button
           type="button"
           onClick={() => void handleDownload()}
@@ -417,22 +508,30 @@ export const BackupScreen: React.FC<{
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={() => void handleCopyJson()}
-            className="py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 cursor-pointer"
+            className="py-2 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 cursor-pointer"
             style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text)' }}
           >
-            <Copy size={14} /> Copy JSON
+            <Copy size={13} /> Copy JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExportCsv()}
+            className="py-2 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 cursor-pointer"
+            style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text)' }}
+          >
+            <FileSpreadsheet size={13} /> CSV
           </button>
           <button
             type="button"
             onClick={() => void handleSummaryAction()}
-            className="py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 cursor-pointer"
+            className="py-2 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1 cursor-pointer"
             style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text)' }}
           >
-            <Printer size={14} /> {Capacitor.isNativePlatform() ? 'Export summary' : 'Print summary'}
+            <Printer size={13} /> Summary
           </button>
         </div>
 

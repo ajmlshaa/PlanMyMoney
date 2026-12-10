@@ -100,6 +100,24 @@ export interface PayLaterItem {
   linkedAccountId?: string;
 }
 
+export type RecurringBillCategory =
+  | 'Rent'
+  | 'Utilities'
+  | 'Internet & Mobile'
+  | 'Subscription'
+  | 'SIP / Investment'
+  | 'Other';
+
+export interface RecurringBillItem {
+  id: string;
+  title: string;
+  category: RecurringBillCategory;
+  amount: number;
+  dueDay: number;
+  linkedAccountId?: string;
+  paidPeriods: string[]; // YYYY-MM
+}
+
 export interface LentBorrowedItem {
   id: string;
   direction: 'lent' | 'borrowed';
@@ -150,9 +168,12 @@ export interface WorkspaceData {
   cards: CreditCardItem[];
   chitties: ChittyItem[];
   payLaters: PayLaterItem[];
+  recurringBills: RecurringBillItem[];
   ious: LentBorrowedItem[];
   transactions: TransactionItem[];
   goals: GoalItem[];
+  monthlyIncome: number;
+  categoryBudgets: Partial<Record<ExpenseCategory, number>>;
   goalMonthlyBudget: number;
   goalAlgorithm: GoalAlgorithm;
   payoffExtra: number;

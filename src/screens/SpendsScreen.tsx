@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2 } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Plus, Pencil, Trash2, SlidersHorizontal, Search } from 'lucide-react';
 import type { CurrencyCode, ExpenseCategory, TransactionItem, WorkspaceData } from '../types';
+import { computeMonthlyCashflow } from '../utils/calculations';
 import { formatDateShort, formatMoney, parseIsoDate, toIsoDate } from '../utils/format';
-import { QuickEntryModal, getCategoryEmoji } from '../components/QuickEntryModal';
+import { CATEGORY_META, QuickEntryModal, getCategoryEmoji } from '../components/QuickEntryModal';
+import { Field, ModalSheet, inputClass, inputStyle } from '../components/ModalSheet';
 
 export const SpendsScreen: React.FC<{
   ws: WorkspaceData;
@@ -10,12 +12,30 @@ export const SpendsScreen: React.FC<{
   today: Date;
   onSaveTransaction: (tx: TransactionItem) => void;
   onDeleteTransaction: (id: string) => void;
-}> = ({ ws, currency, today, onSaveTransaction, onDeleteTransaction }) => {
+  onUpdateBudgetSettings: (
+    monthlyIncome: number,
+    categoryBudgets: Partial<Record<ExpenseCategory, number>>
+  ) => void;
+}> = ({
+  ws,
+  currency,
+  today,
+  onSaveTransaction,
+  onDeleteTransaction,
+  onUpdateBudgetSettings
+}) => {
   const [cursor, setCursor] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
   const [filter, setFilter] = useState<'all' | 'expense' | 'income'>('all');
+  const [search, setSearch] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
   const [initCat, setInitCat] = useState<ExpenseCategory>('Tea & Coffee');
   const [editing, setEditing] = useState<TransactionItem | null>(null);
+
+  const [budgetOpen, setBudgetOpen] = useState(false);
+  const [incomeDraft, setIncomeDraft] = useState(String(ws.monthlyIncome || 0));
+  const [budgetsDraft, setBudgetsDraft] = useState<Partial<Record<ExpenseCategory, number>>>(
+    ws.categoryBudgets ?? {}
+  );
 
   const year = cursor.getFullYear();
   const monthIndex = cursor.getMonth();
@@ -27,6 +47,8 @@ export const SpendsScreen: React.FC<{
   const yest = new Date(today);
   yest.setDate(yest.getDate() - 1);
   const yesterdayIso = toIsoDate(yest);
+
+  const cashflow = computeMonthlyCashflow(ws, today);
 
   const monthlyTx = ws.transactions
     .filter((tx) => {
@@ -50,11 +72,26 @@ export const SpendsScreen: React.FC<{
     if (tx.type !== 'expense') continue;
     catTotals.set(tx.category, (catTotals.get(tx.category) ?? 0) + tx.amount);
   }
-  const sortedCats = Array.from(catTotals.entries()).sort((a, b) => b[1] - a[1]);
+  const catBudgets = ws.categoryBudgets ?? {};
+  const activeCatSet = new Set<ExpenseCategory>([
+    ...catTotals.keys(),
+    ...(Object.keys(catBudgets).filter((k) => (catBudgets[k as ExpenseCategory] ?? 0) > 0) as ExpenseCategory[])
+  ]);
+  const sortedCats = Array.from(activeCatSet)
+    .map((cat) => [cat, catTotals.get(cat) ?? 0] as [ExpenseCategory, number])
+    .sort((a, b) => b[1] - a[1]);
 
-  const filteredTx = monthlyTx.filter((t) => (filter === 'all' ? true : t.type === filter));
+  const query = search.trim().toLowerCase();
+  const filteredTx = monthlyTx.filter((t) => {
+    if (filter !== 'all' && t.type !== filter) return false;
+    if (!query) return true;
+    return (
+      t.title.toLowerCase().includes(query) ||
+      t.category.toLowerCase().includes(query) ||
+      (t.notes?.toLowerCase().includes(query) ?? false)
+    );
+  });
 
-  // Group by date
   const grouped = new Map<string, TransactionItem[]>();
   for (const tx of filteredTx) {
     const arr = grouped.get(tx.date) ?? [];
@@ -80,13 +117,25 @@ export const SpendsScreen: React.FC<{
     setModalOpen(true);
   };
 
+  const openBudgetModal = () => {
+    setIncomeDraft(String(ws.monthlyIncome || 0));
+    setBudgetsDraft({ ...(ws.categoryBudgets ?? {}) });
+    setBudgetOpen(true);
+  };
+
+  const handleSaveBudgets = (e: React.FormEvent) => {
+    e.preventDefault();
+    onUpdateBudgetSettings(Math.max(0, Number(incomeDraft) || 0), budgetsDraft);
+    setBudgetOpen(false);
+  };
+
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-base font-extrabold">Daily Spends ({currency})</h2>
+          <h2 className="text-base font-extrabold">Daily Spends & Budgets ({currency})</h2>
           <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-            Tea, food, entertainment & small cash/card entries.
+            Tea, food, entertainment & monthly spending limits.
           </p>
         </div>
         <button
@@ -97,6 +146,52 @@ export const SpendsScreen: React.FC<{
         >
           <Plus size={14} /> Log entry
         </button>
+      </div>
+
+      {/* Monthly Cashflow & Free Cash Banner */}
+      <div
+        className="rounded-2xl p-3.5 border space-y-2"
+        style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
+      >
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold">Monthly Income & Free Cash</span>
+          <button
+            type="button"
+            onClick={openBudgetModal}
+            className="text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+            style={{ color: 'var(--accent-bright)' }}
+          >
+            <SlidersHorizontal size={12} /> Set Income & Budgets
+          </button>
+        </div>
+
+        {cashflow.monthlyIncome <= 0 ? (
+          <div className="text-xs" style={{ color: 'var(--muted)' }}>
+            Set your monthly income & category budgets to see free cash left after EMIs, bills, and goals.
+          </div>
+        ) : (
+          <div className="grid grid-cols-3 gap-2 text-xs pt-1">
+            <div>
+              <div className="text-[10px]" style={{ color: 'var(--muted)' }}>Income</div>
+              <div className="font-bold tabular">{formatMoney(cashflow.monthlyIncome, currency)}</div>
+            </div>
+            <div>
+              <div className="text-[10px]" style={{ color: 'var(--muted)' }}>EMIs+Bills+Goals</div>
+              <div className="font-bold tabular">
+                {formatMoney(cashflow.fixedCommitments + cashflow.goalBudget, currency)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[10px]" style={{ color: 'var(--muted)' }}>Free Cash Left</div>
+              <div
+                className="font-extrabold tabular"
+                style={{ color: cashflow.freeCashLeft >= 0 ? 'var(--accent-bright)' : 'var(--danger)' }}
+              >
+                {formatMoney(cashflow.freeCashLeft, currency)}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Month Switcher & Summary */}
@@ -152,56 +247,54 @@ export const SpendsScreen: React.FC<{
         </div>
       </div>
 
-      {/* Quick 1-Tap Category Shortcuts */}
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-        {[
-          { cat: 'Tea & Coffee' as ExpenseCategory, label: '☕ + Tea' },
-          { cat: 'Food & Dining' as ExpenseCategory, label: '🍽️ + Food' },
-          { cat: 'Entertainment' as ExpenseCategory, label: '🎬 + Fun' },
-          { cat: 'Fuel & Transport' as ExpenseCategory, label: '⛽ + Fuel' },
-          { cat: 'Groceries' as ExpenseCategory, label: '🛒 + Groceries' },
-          { cat: 'Salary & Income' as ExpenseCategory, label: '💰 + Income' }
-        ].map((item) => (
-          <button
-            key={item.cat}
-            type="button"
-            onClick={() => openQuick(item.cat)}
-            className="px-3 py-1.5 rounded-full text-xs font-bold border whitespace-nowrap shrink-0 cursor-pointer"
-            style={{
-              background: 'var(--surface)',
-              borderColor: 'var(--border-strong)',
-              color: 'var(--text)'
-            }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Category Breakdown */}
+      {/* Category Breakdown & Budget Limits */}
       {sortedCats.length > 0 && (
         <div
-          className="rounded-2xl p-3.5 border space-y-2"
+          className="rounded-2xl p-3.5 border space-y-2.5"
           style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
         >
-          <div className="text-xs font-bold">Where small spends went</div>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold">Category Breakdown & Limits</span>
+            <button
+              type="button"
+              onClick={openBudgetModal}
+              className="text-[11px] font-semibold cursor-pointer"
+              style={{ color: 'var(--accent-bright)' }}
+            >
+              Edit limits
+            </button>
+          </div>
           <div className="space-y-2">
-            {sortedCats.slice(0, 5).map(([cat, amt]) => {
-              const pct = totalSpent > 0 ? Math.round((amt / totalSpent) * 100) : 0;
+            {sortedCats.map(([cat, amt]) => {
+              const limit = catBudgets[cat] ?? 0;
+              const pct =
+                limit > 0
+                  ? Math.min(100, Math.round((amt / limit) * 100))
+                  : totalSpent > 0
+                  ? Math.round((amt / totalSpent) * 100)
+                  : 0;
+              const barColor =
+                limit > 0 && amt >= limit
+                  ? '#F87171'
+                  : limit > 0 && amt >= limit * 0.8
+                  ? '#FBBF24'
+                  : '#4ADE80';
+
               return (
                 <div key={cat} className="space-y-1">
                   <div className="flex justify-between text-xs">
                     <span>
                       {getCategoryEmoji(cat)} {cat}
                     </span>
-                    <strong className="tabular">
-                      {formatMoney(amt, currency)} ({pct}%)
+                    <strong className="tabular" style={{ color: limit > 0 && amt >= limit ? 'var(--danger)' : 'var(--text)' }}>
+                      {formatMoney(amt, currency)}
+                      {limit > 0 ? ` / ${formatMoney(limit, currency)}` : ` (${pct}%)`}
                     </strong>
                   </div>
                   <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--surface-2)' }}>
                     <div
-                      className="h-full rounded-full"
-                      style={{ width: `${pct}%`, background: 'var(--accent-bright)' }}
+                      className="h-full rounded-full transition-all"
+                      style={{ width: `${pct}%`, background: barColor }}
                     />
                   </div>
                 </div>
@@ -211,7 +304,7 @@ export const SpendsScreen: React.FC<{
         </div>
       )}
 
-      {/* Filter & Grouped Entries List */}
+      {/* Filter, Search & Grouped Entries */}
       <div
         className="rounded-2xl p-3.5 border space-y-3"
         style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
@@ -236,9 +329,21 @@ export const SpendsScreen: React.FC<{
           </div>
         </div>
 
+        <div className="relative">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2" style={{ color: 'var(--muted)' }} />
+          <input
+            type="text"
+            placeholder="Search tea, food, place..."
+            className="w-full rounded-xl pl-8 pr-3 py-1.5 text-xs border outline-none"
+            style={{ background: 'var(--surface-2)', borderColor: 'var(--border)', color: 'var(--text)' }}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+
         {filteredTx.length === 0 ? (
           <div className="text-xs py-4 text-center" style={{ color: 'var(--muted)' }}>
-            No entries for {monthLabel}. Tap any quick pill above to log!
+            No matching entries for {monthLabel}.
           </div>
         ) : (
           <div className="space-y-3">
@@ -326,6 +431,55 @@ export const SpendsScreen: React.FC<{
         onClose={() => setModalOpen(false)}
         onSave={onSaveTransaction}
       />
+
+      {/* Income & Category Budgets Modal */}
+      <ModalSheet open={budgetOpen} title={`Monthly Income & Limits (${currency})`} onClose={() => setBudgetOpen(false)}>
+        <form onSubmit={handleSaveBudgets} className="space-y-3">
+          <Field label={`Monthly Salary / Income (${currency})`}>
+            <input
+              type="number"
+              min="0"
+              step={currency === 'BHD' ? '1' : '500'}
+              className={`${inputClass} tabular font-bold`}
+              style={inputStyle}
+              value={incomeDraft}
+              onChange={(e) => setIncomeDraft(e.target.value)}
+            />
+          </Field>
+
+          <div className="text-xs font-bold pt-1" style={{ color: 'var(--muted)' }}>
+            Monthly Category Caps (0 = no cap)
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            {CATEGORY_META.filter((c) => c.id !== 'Salary & Income').map((c) => (
+              <Field key={c.id} label={`${c.emoji} ${c.short}`}>
+                <input
+                  type="number"
+                  min="0"
+                  step={currency === 'BHD' ? '0.5' : '100'}
+                  className={`${inputClass} tabular text-xs`}
+                  style={inputStyle}
+                  value={budgetsDraft[c.id] ?? ''}
+                  placeholder="0"
+                  onChange={(e) => {
+                    const val = Math.max(0, Number(e.target.value) || 0);
+                    setBudgetsDraft((prev) => ({ ...prev, [c.id]: val }));
+                  }}
+                />
+              </Field>
+            ))}
+          </div>
+
+          <button
+            type="submit"
+            className="w-full py-2.5 rounded-xl font-bold text-sm cursor-pointer"
+            style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+          >
+            Save Income & Budgets
+          </button>
+        </form>
+      </ModalSheet>
     </div>
   );
 };
