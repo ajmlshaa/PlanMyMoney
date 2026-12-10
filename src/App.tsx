@@ -78,7 +78,7 @@ export function App() {
       void syncLocalDueNotifications(state, false);
     }, 400);
     return () => window.clearTimeout(t);
-  }, [state.workspaces, state.notificationsEnabled, state.reminderHour, state]);
+  }, [state.workspaces, state.notificationsEnabled, state.dailyCheckinsEnabled, state.reminderHour, state]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -484,26 +484,28 @@ export function App() {
                   activeWorkspace: prev.activeWorkspace,
                   theme: prev.theme,
                   notificationsEnabled: prev.notificationsEnabled,
+                  dailyCheckinsEnabled: prev.dailyCheckinsEnabled,
                   reminderHour: prev.reminderHour
                 }))
               }
               onClearCurrentWorkspace={() =>
                 updateWorkspace(() => createEmptyWorkspace())
               }
-              onUpdateNotificationSettings={(enabled, hour) => {
+              onUpdateNotificationSettings={(enabled, dailyCheckins, hour) => {
                 const nextState: AppState = {
                   ...state,
                   notificationsEnabled: enabled,
+                  dailyCheckinsEnabled: dailyCheckins,
                   reminderHour: hour
                 };
                 setState(nextState);
-                void syncLocalDueNotifications(nextState, enabled).then((res) => {
-                  if (!enabled) {
-                    notify('Due-date reminders turned off');
+                void syncLocalDueNotifications(nextState, enabled || dailyCheckins).then((res) => {
+                  if (!enabled && !dailyCheckins) {
+                    notify('All reminders turned off');
                   } else if (res.native && res.permission !== 'granted') {
                     notify('Enable notifications in Android settings');
                   } else {
-                    notify(`Reminders active (${res.count} queued)`);
+                    notify(`Updated (${res.count} due + ${res.dailyCount}/day check-ins)`);
                   }
                 });
               }}

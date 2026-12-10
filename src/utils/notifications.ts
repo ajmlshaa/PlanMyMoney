@@ -1,11 +1,11 @@
 import { Capacitor } from '@capacitor/core';
-import { LocalNotifications, type LocalNotificationSchema } from '@capacitor/local-notifications';
+import { LocalNotifications, Weekday, type LocalNotificationSchema } from '@capacitor/local-notifications';
 import type { AppState, CurrencyCode } from '../types';
 import { getMonthlyDueItems } from './calculations';
 import { formatMoney, parseIsoDate } from './format';
 
 const CHANNEL_ID = 'plan_my_money_dues';
-const MAX_SCHEDULED = 45;
+const MAX_DUE_SCHEDULED = 31;
 
 export interface PlannedReminder {
   id: number;
@@ -14,12 +14,84 @@ export interface PlannedReminder {
   at: Date;
 }
 
+const MORNING_CHECKINS: { title: string; body: string }[] = [
+  {
+    title: '☕ Good morning! Any money update you forgot?',
+    body: 'Quick 10-sec check in Plan My Money before the day gets busy! 💸📝'
+  },
+  {
+    title: '👀 Psst… did your wallet get lighter yesterday?',
+    body: 'Tap to log any card swipe, Pay Later, or cash you spent! 💳✨'
+  },
+  {
+    title: '🚀 Morning boss! Any new EMI or bank update?',
+    body: 'Keep your INR & BHD numbers sharp—your future self says thanks 😎🏦'
+  },
+  {
+    title: '🕵️‍♂️ Memory check! Did someone borrow from you?',
+    body: 'Log it before "bro I will return tomorrow" turns into next year 😂🤝'
+  },
+  {
+    title: '⚡ Mid-morning check! Forgot to mark a bill paid?',
+    body: 'Nothing beats tapping Mark Paid and watching that debt curve drop 📉✅'
+  },
+  {
+    title: '☕ Tea break nudge: any new Pay Later or card spend?',
+    body: 'Drop it in Plan My Money now for zero end-of-month surprises 🛍️😌'
+  },
+  {
+    title: '🌞 Rise & shine! Quick check on your money plan 💚',
+    body: 'Any bank balance change or chitty update? Tap to keep it fresh 🔥'
+  }
+];
+
+const EVENING_CHECKINS: { title: string; body: string }[] = [
+  {
+    title: '🌙 Dinner time check! Forgot to log something?',
+    body: '30 seconds now = zero "where did my salary go?" panic later 😅🍽️'
+  },
+  {
+    title: '🦉 Night owl check! Any UPI, BenefitPay, or card swipe?',
+    body: 'Update your bank balance or dues before calling it a night 💳😴'
+  },
+  {
+    title: '🎬 Before Netflix & chill… paid any bill today?',
+    body: 'Mark it paid in Plan My Money so I stop nagging you tomorrow 😂🍿'
+  },
+  {
+    title: '🚨 Evening nudge! Any lent, borrowed, or cash update?',
+    body: 'Add it in 5 seconds—memory fades, Plan My Money remembers 🧠🤝'
+  },
+  {
+    title: '🛋️ Couch check! Any Amazon, Flipkart, or Tabby order?',
+    body: 'Log it now so your calendar stays 100% honest 📦💯'
+  },
+  {
+    title: '😴 Sleep peacefully knowing every ₹ & BD is tracked',
+    body: 'Quick check: any forgotten update, chitty, or card payment today? ✨📝'
+  },
+  {
+    title: '🏁 Day wrap-up! How did your wallet survive today? 😂',
+    body: 'Tap to update bank balances or mark today’s dues paid 💰🚀'
+  }
+];
+
+const WEEKDAYS: Weekday[] = [
+  Weekday.Sunday,
+  Weekday.Monday,
+  Weekday.Tuesday,
+  Weekday.Wednesday,
+  Weekday.Thursday,
+  Weekday.Friday,
+  Weekday.Saturday
+];
+
 function stableId(seed: string): number {
   let hash = 0;
   for (let i = 0; i < seed.length; i++) {
     hash = (hash * 31 + seed.charCodeAt(i)) | 0;
   }
-  return Math.abs(hash % 2_000_000_000) + 100;
+  return Math.abs(hash % 2_000_000_000) + 200;
 }
 
 export function buildDueReminders(state: AppState, now = new Date()): PlannedReminder[] {
@@ -31,12 +103,7 @@ export function buildDueReminders(state: AppState, now = new Date()): PlannedRem
   const reminders: PlannedReminder[] = [];
   const seenKeys = new Set<string>();
 
-  const pushIfFuture = (
-    key: string,
-    title: string,
-    body: string,
-    date: Date
-  ) => {
+  const pushIfFuture = (key: string, title: string, body: string, date: Date) => {
     if (seenKeys.has(key)) return;
     if (date.getTime() <= now.getTime() + 15_000 || date > maxDate) return;
     seenKeys.add(key);
@@ -53,7 +120,6 @@ export function buildDueReminders(state: AppState, now = new Date()): PlannedRem
   for (const currency of currencies) {
     const ws = state.workspaces[currency];
 
-    // Check current month and next month recurring + scheduled items
     for (let monthOffset = 0; monthOffset <= 1; monthOffset++) {
       const target = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
       const dues = getMonthlyDueItems(ws, target.getFullYear(), target.getMonth(), now);
@@ -66,7 +132,6 @@ export function buildDueReminders(state: AppState, now = new Date()): PlannedRem
         const amountText = formatMoney(ev.amount, currency);
         const actionWord = ev.isReceivable ? 'Follow up to collect' : 'Due';
 
-        // 1 day before reminder
         const dayBefore = new Date(
           dueDate.getFullYear(),
           dueDate.getMonth(),
@@ -77,12 +142,11 @@ export function buildDueReminders(state: AppState, now = new Date()): PlannedRem
         );
         pushIfFuture(
           `${currency}_${ev.id}_before`,
-          `[${currency}] ${ev.title} tomorrow`,
+          `⏰ [${currency}] ${ev.title} tomorrow`,
           `${actionWord} ${amountText} (${ev.categoryLabel}) tomorrow.`,
           dayBefore
         );
 
-        // On due date reminder
         const onDay = new Date(
           dueDate.getFullYear(),
           dueDate.getMonth(),
@@ -93,14 +157,13 @@ export function buildDueReminders(state: AppState, now = new Date()): PlannedRem
         );
         pushIfFuture(
           `${currency}_${ev.id}_due`,
-          `[${currency}] ${ev.title} due today`,
+          `🔔 [${currency}] ${ev.title} due today`,
           `${actionWord} ${amountText} (${ev.categoryLabel}) today.`,
           onDay
         );
       }
     }
 
-    // Gold Loan renewal / closure alerts (7 days before & on renewal date)
     for (const loan of ws.loans) {
       if (loan.balance <= 0 || loan.category !== 'Gold Loan' || !loan.renewalDate) continue;
       const renewDate = parseIsoDate(loan.renewalDate);
@@ -116,7 +179,7 @@ export function buildDueReminders(state: AppState, now = new Date()): PlannedRem
       );
       pushIfFuture(
         `${currency}_gold_${loan.id}_7d`,
-        `[${currency}] ${loan.name} renewal in 7 days`,
+        `🪙 [${currency}] ${loan.name} renewal in 7 days`,
         `${loan.lender} balance ${formatMoney(loan.balance, currency)} due for renewal/close.`,
         weekBefore
       );
@@ -131,7 +194,7 @@ export function buildDueReminders(state: AppState, now = new Date()): PlannedRem
       );
       pushIfFuture(
         `${currency}_gold_${loan.id}_0d`,
-        `[${currency}] Renew / close ${loan.name} today`,
+        `⚠️ [${currency}] Renew / close ${loan.name} today`,
         `${loan.lender} Gold Loan renewal date is today (${formatMoney(loan.balance, currency)}).`,
         onRenew
       );
@@ -140,7 +203,43 @@ export function buildDueReminders(state: AppState, now = new Date()): PlannedRem
 
   return reminders
     .sort((a, b) => a.at.getTime() - b.at.getTime())
-    .slice(0, MAX_SCHEDULED);
+    .slice(0, MAX_DUE_SCHEDULED);
+}
+
+function buildDailyCheckinNotifications(): LocalNotificationSchema[] {
+  const list: LocalNotificationSchema[] = [];
+
+  WEEKDAYS.forEach((weekday, idx) => {
+    const morning = MORNING_CHECKINS[idx % MORNING_CHECKINS.length];
+    list.push({
+      id: 50 + idx,
+      title: morning.title,
+      body: morning.body,
+      channelId: CHANNEL_ID,
+      autoCancel: true,
+      isExactNotification: false,
+      schedule: {
+        on: { weekday, hour: 10, minute: 0, second: 0 },
+        allowWhileIdle: true
+      }
+    });
+
+    const evening = EVENING_CHECKINS[idx % EVENING_CHECKINS.length];
+    list.push({
+      id: 70 + idx,
+      title: evening.title,
+      body: evening.body,
+      channelId: CHANNEL_ID,
+      autoCancel: true,
+      isExactNotification: false,
+      schedule: {
+        on: { weekday, hour: 20, minute: 0, second: 0 },
+        allowWhileIdle: true
+      }
+    });
+  });
+
+  return list;
 }
 
 async function ensureChannel(): Promise<void> {
@@ -148,8 +247,8 @@ async function ensureChannel(): Promise<void> {
   try {
     await LocalNotifications.createChannel({
       id: CHANNEL_ID,
-      name: 'Due-Date Reminders',
-      description: 'Reminders for EMIs, credit cards, chitty, Pay Later, and IOUs',
+      name: 'Money & Due-Date Reminders',
+      description: 'Due-date alerts and daily 10 AM & 8 PM check-ins',
       importance: 4,
       visibility: 1,
       vibration: true
@@ -162,21 +261,23 @@ async function ensureChannel(): Promise<void> {
 export async function syncLocalDueNotifications(
   state: AppState,
   requestPermission = false
-): Promise<{ count: number; native: boolean; permission: string }> {
+): Promise<{ count: number; dailyCount: number; native: boolean; permission: string }> {
   const planned = buildDueReminders(state);
+  const dailyCheckins = state.dailyCheckinsEnabled ? buildDailyCheckinNotifications() : [];
 
   if (!Capacitor.isNativePlatform()) {
     return {
       count: planned.length,
+      dailyCount: state.dailyCheckinsEnabled ? 2 : 0,
       native: false,
-      permission: state.notificationsEnabled ? 'web' : 'disabled'
+      permission: state.notificationsEnabled || state.dailyCheckinsEnabled ? 'web' : 'disabled'
     };
   }
 
   try {
-    if (!state.notificationsEnabled) {
+    if (!state.notificationsEnabled && !state.dailyCheckinsEnabled) {
       await LocalNotifications.cancelAll();
-      return { count: 0, native: true, permission: 'disabled' };
+      return { count: 0, dailyCount: 0, native: true, permission: 'disabled' };
     }
 
     let perm = await LocalNotifications.checkPermissions();
@@ -184,32 +285,38 @@ export async function syncLocalDueNotifications(
       perm = await LocalNotifications.requestPermissions();
     }
     if (perm.display !== 'granted') {
-      return { count: 0, native: true, permission: perm.display };
+      return { count: 0, dailyCount: 0, native: true, permission: perm.display };
     }
 
     await ensureChannel();
     await LocalNotifications.cancelAll();
 
-    if (planned.length > 0) {
-      const notifications: LocalNotificationSchema[] = planned.map((r) => ({
-        id: r.id,
-        title: r.title,
-        body: r.body,
-        channelId: CHANNEL_ID,
-        autoCancel: true,
-        isExactNotification: false,
-        schedule: {
-          at: r.at,
-          allowWhileIdle: true
-        }
-      }));
+    const dueSchemas: LocalNotificationSchema[] = planned.map((r) => ({
+      id: r.id,
+      title: r.title,
+      body: r.body,
+      channelId: CHANNEL_ID,
+      autoCancel: true,
+      isExactNotification: false,
+      schedule: {
+        at: r.at,
+        allowWhileIdle: true
+      }
+    }));
 
-      await LocalNotifications.schedule({ notifications });
+    const allSchemas = [...dueSchemas, ...dailyCheckins];
+    if (allSchemas.length > 0) {
+      await LocalNotifications.schedule({ notifications: allSchemas });
     }
 
-    return { count: planned.length, native: true, permission: 'granted' };
+    return {
+      count: planned.length,
+      dailyCount: state.dailyCheckinsEnabled ? 2 : 0,
+      native: true,
+      permission: 'granted'
+    };
   } catch {
-    return { count: 0, native: true, permission: 'error' };
+    return { count: 0, dailyCount: 0, native: true, permission: 'error' };
   }
 }
 
@@ -235,8 +342,8 @@ export async function sendTestNotification(): Promise<{ ok: boolean; message: st
       notifications: [
         {
           id: 99,
-          title: 'Plan My Money Reminder Test',
-          body: 'Due-date notifications are working on this phone!',
+          title: '👀 Psst… forgot to log a spend today? 💸',
+          body: 'Plan My Money reminders (10 AM, 8 PM & due dates) are working! 🚀',
           channelId: CHANNEL_ID,
           autoCancel: true,
           foreground: true,

@@ -104,6 +104,7 @@ export interface AppState {
   theme: ThemeMode;
   lastBackupAt: string | null;
   notificationsEnabled: boolean;
+  dailyCheckinsEnabled: boolean;
   reminderHour: number;
   workspaces: Record<CurrencyCode, WorkspaceData>;
 }

@@ -20,7 +20,7 @@ export const BackupScreen: React.FC<{
   onRestoreState: (next: AppState) => void;
   onLoadSampleData: () => void;
   onClearCurrentWorkspace: () => void;
-  onUpdateNotificationSettings: (enabled: boolean, hour: number) => void;
+  onUpdateNotificationSettings: (enabled: boolean, dailyCheckins: boolean, hour: number) => void;
   onNotify: (msg: string) => void;
 }> = ({
   state,
@@ -85,7 +85,13 @@ export const BackupScreen: React.FC<{
           </div>
           <button
             type="button"
-            onClick={() => onUpdateNotificationSettings(!state.notificationsEnabled, state.reminderHour)}
+            onClick={() =>
+              onUpdateNotificationSettings(
+                !state.notificationsEnabled,
+                state.dailyCheckinsEnabled,
+                state.reminderHour
+              )
+            }
             className="px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition"
             style={{
               background: state.notificationsEnabled ? 'var(--accent)' : 'var(--surface-2)',
@@ -97,19 +103,54 @@ export const BackupScreen: React.FC<{
         </div>
 
         <p className="text-xs leading-relaxed" style={{ color: 'var(--muted)' }}>
-          Automatically schedules offline phone alerts across both <strong>INR</strong> and <strong>BHD</strong> 1 day before and on each due date (plus 7 days before Gold Loan renewals). Marking an item paid cancels its reminder.
+          Offline alerts across <strong>INR</strong> & <strong>BHD</strong> 1 day before and on each due date (plus 7 days before Gold Loan renewals). Marking an item paid cancels its reminder.
         </p>
+
+        <div
+          className="rounded-xl p-2.5 border flex items-center justify-between gap-2"
+          style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}
+        >
+          <div>
+            <div className="text-xs font-bold">Daily check-ins (10:00 AM & 8:00 PM)</div>
+            <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
+              Fun emoji nudges asking if you forgot any update 👀💸
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateNotificationSettings(
+                state.notificationsEnabled,
+                !state.dailyCheckinsEnabled,
+                state.reminderHour
+              )
+            }
+            className="px-3 py-1 rounded-full text-xs font-bold cursor-pointer shrink-0 transition"
+            style={{
+              background: state.dailyCheckinsEnabled ? 'var(--accent)' : 'var(--surface)',
+              color: state.dailyCheckinsEnabled ? 'var(--accent-fg)' : 'var(--muted)'
+            }}
+          >
+            {state.dailyCheckinsEnabled ? 'ON' : 'OFF'}
+          </button>
+        </div>
 
         <div className="grid grid-cols-2 gap-2 items-end">
           <div>
             <span className="block text-[11px] font-semibold mb-1" style={{ color: 'var(--muted)' }}>
-              Reminder time
+              Due-date alert time
             </span>
             <select
               className={inputClass}
               style={inputStyle}
               value={state.reminderHour}
-              onChange={(e) => onUpdateNotificationSettings(state.notificationsEnabled, Number(e.target.value))}
+              onChange={(e) =>
+                onUpdateNotificationSettings(
+                  state.notificationsEnabled,
+                  state.dailyCheckinsEnabled,
+                  Number(e.target.value)
+                )
+              }
             >
               {REMINDER_HOURS.map((h) => (
                 <option key={h.value} value={h.value}>
@@ -134,8 +175,10 @@ export const BackupScreen: React.FC<{
 
         <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
           {state.notificationsEnabled
-            ? `${upcomingReminders.length} upcoming alerts queued for the next 45 days.`
-            : 'Due-date notifications are turned off.'}
+            ? `${upcomingReminders.length} due-date alerts queued`
+            : 'Due-date alerts off'}
+          {' · '}
+          {state.dailyCheckinsEnabled ? '2 daily check-ins active (10 AM & 8 PM)' : 'Daily check-ins off'}
         </div>
       </div>
 

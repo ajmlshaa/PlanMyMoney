@@ -304,6 +304,7 @@ export function createSampleAppState(today = new Date()): AppState {
     theme: 'dark',
     lastBackupAt: null,
     notificationsEnabled: true,
+    dailyCheckinsEnabled: true,
     reminderHour: 9,
     workspaces: {
       INR: inrWorkspace,
