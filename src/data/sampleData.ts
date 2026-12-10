@@ -1,0 +1,311 @@
+import type { AppState, WorkspaceData } from '../types';
+import { getMonthKey, toIsoDate } from '../utils/format';
+
+export function createEmptyWorkspace(): WorkspaceData {
+  return {
+    accounts: [],
+    loans: [],
+    cards: [],
+    chitties: [],
+    payLaters: [],
+    ious: [],
+    payoffExtra: 0,
+    payoffStrategy: 'avalanche'
+  };
+}
+
+export function createSampleAppState(today = new Date()): AppState {
+  const currentMonth = getMonthKey(today.getFullYear(), today.getMonth());
+  const y = today.getFullYear();
+  const m = today.getMonth();
+
+  const dayDate = (offsetDays: number) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() + offsetDays);
+    return toIsoDate(d);
+  };
+
+  const monthDay = (day: number) => {
+    const clamped = Math.min(day, new Date(y, m + 1, 0).getDate());
+    return `${y}-${String(m + 1).padStart(2, '0')}-${String(clamped).padStart(2, '0')}`;
+  };
+
+  const inrWorkspace: WorkspaceData = {
+    payoffExtra: 3000,
+    payoffStrategy: 'avalanche',
+    accounts: [
+      {
+        id: 'acc_hdfc',
+        name: 'HDFC Savings',
+        bankName: 'HDFC Bank',
+        accountType: 'Savings',
+        balance: 84500,
+        last4: '4821',
+        color: '#4ADE80'
+      },
+      {
+        id: 'acc_sbi_nre',
+        name: 'SBI NRE Account',
+        bankName: 'State Bank of India',
+        accountType: 'NRE',
+        balance: 145000,
+        last4: '9104',
+        color: '#38BDF8'
+      }
+    ],
+    loans: [
+      {
+        id: 'loan_car',
+        name: 'Car Loan',
+        lender: 'HDFC Bank',
+        category: 'Car Loan',
+        balance: 420000,
+        emi: 12500,
+        interestRate: 9.2,
+        dueDay: 5,
+        linkedAccountId: 'acc_sbi_nre',
+        paidPeriods: [currentMonth]
+      },
+      {
+        id: 'loan_personal',
+        name: 'Personal Loan',
+        lender: 'HDFC Bank',
+        category: 'Personal Loan',
+        balance: 150000,
+        emi: 7000,
+        interestRate: 14,
+        dueDay: 28,
+        linkedAccountId: 'acc_hdfc',
+        paidPeriods: []
+      },
+      {
+        id: 'loan_gold',
+        name: 'Gold Loan',
+        lender: 'Muthoot Finance',
+        category: 'Gold Loan',
+        balance: 80000,
+        emi: 800,
+        interestRate: 12,
+        dueDay: 15,
+        renewalDate: `${y + 1}-01-15`,
+        linkedAccountId: 'acc_hdfc',
+        paidPeriods: []
+      },
+      {
+        id: 'loan_iphone',
+        name: 'iPhone EMI',
+        lender: 'Bajaj Finserv',
+        category: 'Appliance EMI',
+        balance: 24000,
+        emi: 4000,
+        interestRate: 0,
+        dueDay: Math.max(1, today.getDate() - 2),
+        linkedAccountId: 'acc_hdfc',
+        paidPeriods: []
+      }
+    ],
+    cards: [
+      {
+        id: 'card_hdfc',
+        name: 'HDFC Millennia',
+        issuer: 'HDFC Bank',
+        balance: 42000,
+        limit: 100000,
+        minDuePercent: 5,
+        apr: 36,
+        dueDay: 18,
+        linkedAccountId: 'acc_hdfc',
+        paidPeriods: []
+      },
+      {
+        id: 'card_sbi',
+        name: 'SBI SimplyCLICK',
+        issuer: 'SBI Card',
+        balance: 8000,
+        limit: 60000,
+        minDuePercent: 5,
+        apr: 36,
+        dueDay: 22,
+        linkedAccountId: 'acc_sbi_nre',
+        paidPeriods: []
+      }
+    ],
+    chitties: [
+      {
+        id: 'chit_ksfe',
+        name: 'KSFE 2 Lakh Chitty',
+        provider: 'KSFE',
+        installment: 5000,
+        totalMonths: 40,
+        paidMonths: 8,
+        prizeAmount: 200000,
+        dueDay: 10,
+        linkedAccountId: 'acc_sbi_nre',
+        paidPeriods: []
+      }
+    ],
+    payLaters: [
+      {
+        id: 'pl_amazon',
+        title: 'Headphones',
+        provider: 'Amazon Pay Later',
+        amount: 2499,
+        dueDate: dayDate(4),
+        urgent: true,
+        paid: false,
+        linkedAccountId: 'acc_hdfc'
+      }
+    ],
+    ious: [
+      {
+        id: 'iou_rahul',
+        direction: 'lent',
+        person: 'Rahul',
+        originalAmount: 5000,
+        balance: 4000,
+        createdDate: dayDate(-45),
+        dueDate: dayDate(3),
+        settled: false,
+        linkedAccountId: 'acc_hdfc'
+      },
+      {
+        id: 'iou_uncle',
+        direction: 'borrowed',
+        person: 'Uncle',
+        originalAmount: 20000,
+        balance: 20000,
+        createdDate: dayDate(-60),
+        dueDate: monthDay(29),
+        settled: false,
+        linkedAccountId: 'acc_sbi_nre'
+      }
+    ]
+  };
+
+  const bhdWorkspace: WorkspaceData = {
+    payoffExtra: 50,
+    payoffStrategy: 'avalanche',
+    accounts: [
+      {
+        id: 'acc_nbb',
+        name: 'NBB Salary Account',
+        bankName: 'National Bank of Bahrain',
+        accountType: 'Salary',
+        balance: 1420.5,
+        last4: '3319',
+        color: '#4ADE80'
+      },
+      {
+        id: 'acc_bbk',
+        name: 'BBK Savings',
+        bankName: 'Bank of Bahrain & Kuwait',
+        accountType: 'Savings',
+        balance: 650.0,
+        last4: '7742',
+        color: '#38BDF8'
+      }
+    ],
+    loans: [
+      {
+        id: 'bhd_auto',
+        name: 'Auto Finance',
+        lender: 'BBK',
+        category: 'Car Loan',
+        balance: 2400.0,
+        emi: 115.0,
+        interestRate: 5.5,
+        dueDay: 25,
+        linkedAccountId: 'acc_nbb',
+        paidPeriods: []
+      },
+      {
+        id: 'bhd_personal',
+        name: 'Personal Finance',
+        lender: 'NBB',
+        category: 'Personal Loan',
+        balance: 850.0,
+        emi: 65.0,
+        interestRate: 6.5,
+        dueDay: 1,
+        linkedAccountId: 'acc_nbb',
+        paidPeriods: [currentMonth]
+      }
+    ],
+    cards: [
+      {
+        id: 'bhd_credimax',
+        name: 'CrediMax Gold',
+        issuer: 'CrediMax',
+        balance: 320.0,
+        limit: 1000.0,
+        minDuePercent: 5,
+        apr: 24,
+        dueDay: 15,
+        linkedAccountId: 'acc_nbb',
+        paidPeriods: []
+      },
+      {
+        id: 'bhd_bisb',
+        name: 'BisB Cashback',
+        issuer: 'Bahrain Islamic Bank',
+        balance: 110.0,
+        limit: 800.0,
+        minDuePercent: 5,
+        apr: 22,
+        dueDay: 20,
+        linkedAccountId: 'acc_bbk',
+        paidPeriods: []
+      }
+    ],
+    chitties: [
+      {
+        id: 'bhd_jamia',
+        name: 'Office Jamia Committee',
+        provider: 'Private Group',
+        installment: 50.0,
+        totalMonths: 20,
+        paidMonths: 6,
+        prizeAmount: 1000.0,
+        dueDay: 5,
+        linkedAccountId: 'acc_bbk',
+        paidPeriods: []
+      }
+    ],
+    payLaters: [
+      {
+        id: 'bhd_tabby',
+        title: 'AirPods Installment',
+        provider: 'Tabby',
+        amount: 45.5,
+        dueDate: dayDate(5),
+        urgent: false,
+        paid: false,
+        linkedAccountId: 'acc_nbb'
+      }
+    ],
+    ious: [
+      {
+        id: 'bhd_friend',
+        direction: 'borrowed',
+        person: 'Faisal (Colleague)',
+        originalAmount: 100.0,
+        balance: 100.0,
+        createdDate: dayDate(-20),
+        dueDate: monthDay(28),
+        settled: false,
+        linkedAccountId: 'acc_bbk'
+      }
+    ]
+  };
+
+  return {
+    version: 1,
+    activeWorkspace: 'INR',
+    theme: 'dark',
+    lastBackupAt: null,
+    workspaces: {
+      INR: inrWorkspace,
+      BHD: bhdWorkspace
+    }
+  };
+}

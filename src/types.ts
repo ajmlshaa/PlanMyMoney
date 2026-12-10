@@ -1,0 +1,107 @@
+export type CurrencyCode = 'INR' | 'BHD';
+export type ThemeMode = 'dark' | 'light';
+export type PayoffStrategy = 'avalanche' | 'snowball';
+
+export type TopTab = 'dashboard' | 'accounts' | 'calendar' | 'plan' | 'emi';
+export type BottomTab = 'loans' | 'cards' | 'chitty' | 'paylater' | 'ious' | 'backup';
+export type ActiveView = TopTab | BottomTab;
+
+export interface BankAccount {
+  id: string;
+  name: string;
+  bankName: string;
+  accountType: 'Savings' | 'Salary' | 'NRE' | 'NRO' | 'Current' | 'Wallet';
+  balance: number;
+  last4?: string;
+  color: string;
+}
+
+export type LoanCategory =
+  | 'Car Loan'
+  | 'Personal Loan'
+  | 'Gold Loan'
+  | 'Home Loan'
+  | 'Appliance EMI'
+  | 'Other';
+
+export interface LoanItem {
+  id: string;
+  name: string;
+  lender: string;
+  category: LoanCategory;
+  balance: number;
+  emi: number;
+  interestRate: number;
+  dueDay: number;
+  renewalDate?: string; // YYYY-MM-DD (used prominently for Gold Loans)
+  linkedAccountId?: string;
+  paidPeriods: string[]; // YYYY-MM
+}
+
+export interface CreditCardItem {
+  id: string;
+  name: string;
+  issuer: string;
+  balance: number;
+  limit: number;
+  minDuePercent: number;
+  apr: number;
+  dueDay: number;
+  linkedAccountId?: string;
+  paidPeriods: string[]; // YYYY-MM
+}
+
+export interface ChittyItem {
+  id: string;
+  name: string;
+  provider: string;
+  installment: number;
+  totalMonths: number;
+  paidMonths: number;
+  prizeAmount: number;
+  dueDay: number;
+  linkedAccountId?: string;
+  paidPeriods: string[]; // YYYY-MM
+}
+
+export interface PayLaterItem {
+  id: string;
+  title: string;
+  provider: string;
+  amount: number;
+  dueDate: string; // YYYY-MM-DD
+  urgent: boolean;
+  paid: boolean;
+  linkedAccountId?: string;
+}
+
+export interface LentBorrowedItem {
+  id: string;
+  direction: 'lent' | 'borrowed';
+  person: string;
+  originalAmount: number;
+  balance: number;
+  createdDate: string; // YYYY-MM-DD
+  dueDate: string; // YYYY-MM-DD
+  settled: boolean;
+  linkedAccountId?: string;
+}
+
+export interface WorkspaceData {
+  accounts: BankAccount[];
+  loans: LoanItem[];
+  cards: CreditCardItem[];
+  chitties: ChittyItem[];
+  payLaters: PayLaterItem[];
+  ious: LentBorrowedItem[];
+  payoffExtra: number;
+  payoffStrategy: PayoffStrategy;
+}
+
+export interface AppState {
+  version: 1;
+  activeWorkspace: CurrencyCode;
+  theme: ThemeMode;
+  lastBackupAt: string | null;
+  workspaces: Record<CurrencyCode, WorkspaceData>;
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Plan My Money</string>
+    <string name="title_activity_main">Plan My Money</string>
+    <string name="package_name">com.planmymoney.app</string>
+    <string name="custom_url_scheme">com.planmymoney.app</string>
+</resources>

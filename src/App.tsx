@@ -1,0 +1,526 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Wallet,
+  CreditCard,
+  Coins,
+  CalendarClock,
+  Users,
+  Download,
+  Sun,
+  Moon
+} from 'lucide-react';
+import type {
+  ActiveView,
+  AppState,
+  BankAccount,
+  ChittyItem,
+  CreditCardItem,
+  CurrencyCode,
+  LentBorrowedItem,
+  LoanItem,
+  PayLaterItem,
+  PayoffStrategy,
+  WorkspaceData
+} from './types';
+import { loadAppState, saveAppState } from './storage';
+import { createEmptyWorkspace, createSampleAppState } from './data/sampleData';
+import type { DueEvent } from './utils/calculations';
+import { getMonthKey } from './utils/format';
+
+import { DashboardScreen } from './screens/DashboardScreen';
+import { AccountsScreen } from './screens/AccountsScreen';
+import { CalendarScreen } from './screens/CalendarScreen';
+import { PayoffPlanScreen } from './screens/PayoffPlanScreen';
+import { EmiCalcScreen } from './screens/EmiCalcScreen';
+import { LoansScreen } from './screens/LoansScreen';
+import { CardsScreen } from './screens/CardsScreen';
+import { ChittyScreen } from './screens/ChittyScreen';
+import { PayLaterScreen } from './screens/PayLaterScreen';
+import { IousScreen } from './screens/IousScreen';
+import { BackupScreen } from './screens/BackupScreen';
+
+const TOP_TABS: { id: ActiveView; label: string }[] = [
+  { id: 'dashboard', label: 'Dashboard' },
+  { id: 'accounts', label: 'Accounts' },
+  { id: 'calendar', label: 'Calendar' },
+  { id: 'plan', label: 'Payoff Plan' },
+  { id: 'emi', label: 'EMI Calc' }
+];
+
+const BOTTOM_TABS: { id: ActiveView; label: string; icon: React.FC<{ size?: number }> }[] = [
+  { id: 'loans', label: 'Loans', icon: Wallet },
+  { id: 'cards', label: 'Cards', icon: CreditCard },
+  { id: 'chitty', label: 'Chitty', icon: Coins },
+  { id: 'paylater', label: 'Pay Later', icon: CalendarClock },
+  { id: 'ious', label: 'Lent/Owe', icon: Users },
+  { id: 'backup', label: 'Backup', icon: Download }
+];
+
+export function App() {
+  const [state, setState] = useState<AppState>(() => loadAppState());
+  const [activeView, setActiveView] = useState<ActiveView>('dashboard');
+  const [toast, setToast] = useState<string | null>(null);
+  const [today] = useState(() => new Date());
+
+  useEffect(() => {
+    saveAppState(state);
+  }, [state]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (state.theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', state.theme === 'dark' ? '#0B120E' : '#F3F7F4');
+    }
+  }, [state.theme]);
+
+  const notify = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === msg ? null : prev));
+    }, 2400);
+  };
+
+  const currency = state.activeWorkspace;
+  const ws = state.workspaces[currency];
+
+  const updateWorkspace = (updater: (prev: WorkspaceData) => WorkspaceData) => {
+    setState((prev) => ({
+      ...prev,
+      workspaces: {
+        ...prev.workspaces,
+        [prev.activeWorkspace]: updater(prev.workspaces[prev.activeWorkspace])
+      }
+    }));
+  };
+
+  const switchCurrency = (next: CurrencyCode) => {
+    if (next === currency) return;
+    setState((prev) => ({ ...prev, activeWorkspace: next }));
+    notify(`Switched to ${next === 'BHD' ? 'Bahrain (BHD)' : 'India (INR)'}`);
+  };
+
+  const upsertById = <T extends { id: string }>(list: T[], item: T): T[] => {
+    const exists = list.some((x) => x.id === item.id);
+    return exists ? list.map((x) => (x.id === item.id ? item : x)) : [...list, item];
+  };
+
+  const handleToggleDuePaid = (ev: DueEvent) => {
+    const monthKey = getMonthKey(
+      Number(ev.dueDateIso.slice(0, 4)),
+      Number(ev.dueDateIso.slice(5, 7)) - 1
+    );
+
+    updateWorkspace((prev) => {
+      if (ev.sourceType === 'loan') {
+        return {
+          ...prev,
+          loans: prev.loans.map((l) => {
+            if (l.id !== ev.sourceId) return l;
+            const has = l.paidPeriods.includes(monthKey);
+            return {
+              ...l,
+              paidPeriods: has
+                ? l.paidPeriods.filter((p) => p !== monthKey)
+                : [...l.paidPeriods, monthKey]
+            };
+          })
+        };
+      }
+      if (ev.sourceType === 'card') {
+        return {
+          ...prev,
+          cards: prev.cards.map((c) => {
+            if (c.id !== ev.sourceId) return c;
+            const has = c.paidPeriods.includes(monthKey);
+            return {
+              ...c,
+              paidPeriods: has
+                ? c.paidPeriods.filter((p) => p !== monthKey)
+                : [...c.paidPeriods, monthKey]
+            };
+          })
+        };
+      }
+      if (ev.sourceType === 'chitty') {
+        return {
+          ...prev,
+          chitties: prev.chitties.map((ch) => {
+            if (ch.id !== ev.sourceId) return ch;
+            const has = ch.paidPeriods.includes(monthKey);
+            return {
+              ...ch,
+              paidMonths: has
+                ? Math.max(0, ch.paidMonths - 1)
+                : Math.min(ch.totalMonths, ch.paidMonths + 1),
+              paidPeriods: has
+                ? ch.paidPeriods.filter((p) => p !== monthKey)
+                : [...ch.paidPeriods, monthKey]
+            };
+          })
+        };
+      }
+      if (ev.sourceType === 'paylater') {
+        return {
+          ...prev,
+          payLaters: prev.payLaters.map((p) =>
+            p.id === ev.sourceId ? { ...p, paid: !p.paid } : p
+          )
+        };
+      }
+      return {
+        ...prev,
+        ious: prev.ious.map((i) =>
+          i.id === ev.sourceId ? { ...i, settled: !i.settled } : i
+        )
+      };
+    });
+
+    notify(ev.isPaid ? `Unmarked ${ev.title}` : `Marked ${ev.title} as ${ev.isReceivable ? 'settled' : 'paid'}`);
+  };
+
+  return (
+    <div className="min-h-screen w-full flex flex-col items-center overflow-x-hidden">
+      <div className="w-full max-w-md min-w-0 min-h-screen flex flex-col relative overflow-x-hidden">
+        {/* Header */}
+        <header
+          className="sticky top-0 z-30 w-full px-3.5 pt-3 pb-2.5 border-b backdrop-blur-md no-print"
+          style={{
+            background: 'color-mix(in srgb, var(--bg) 88%, transparent)',
+            borderColor: 'var(--border)'
+          }}
+        >
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setActiveView('dashboard')}
+              className="flex items-center gap-2 text-left cursor-pointer min-w-0"
+            >
+              <img src="/icon.svg" alt="Plan My Money" className="w-8 h-8 rounded-xl shrink-0" />
+              <div className="min-w-0">
+                <div className="text-[13.5px] font-extrabold tracking-tight leading-tight truncate">
+                  Plan My Money
+                </div>
+                <div className="text-[10px] truncate" style={{ color: 'var(--muted)' }}>
+                  {currency === 'BHD' ? 'Bahrain · BHD' : 'India · INR'}
+                </div>
+              </div>
+            </button>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              {/* Isolated Workspace Switcher */}
+              <div
+                className="flex p-0.5 rounded-full border text-[10px] font-bold"
+                style={{ background: 'var(--surface)', borderColor: 'var(--border-strong)' }}
+              >
+                <button
+                  type="button"
+                  onClick={() => switchCurrency('INR')}
+                  className="px-2 py-1 rounded-full transition cursor-pointer whitespace-nowrap"
+                  style={{
+                    background: currency === 'INR' ? 'var(--accent)' : 'transparent',
+                    color: currency === 'INR' ? 'var(--accent-fg)' : 'var(--muted)'
+                  }}
+                >
+                  INR ₹
+                </button>
+                <button
+                  type="button"
+                  onClick={() => switchCurrency('BHD')}
+                  className="px-2 py-1 rounded-full transition cursor-pointer whitespace-nowrap"
+                  style={{
+                    background: currency === 'BHD' ? 'var(--accent)' : 'transparent',
+                    color: currency === 'BHD' ? 'var(--accent-fg)' : 'var(--muted)'
+                  }}
+                >
+                  BHD
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setState((prev) => ({
+                    ...prev,
+                    theme: prev.theme === 'dark' ? 'light' : 'dark'
+                  }))
+                }
+                className="w-7 h-7 rounded-full border flex items-center justify-center cursor-pointer shrink-0"
+                style={{
+                  background: 'var(--surface)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--accent-bright)'
+                }}
+                title="Toggle light/dark mode"
+              >
+                {state.theme === 'dark' ? <Sun size={14} /> : <Moon size={14} />}
+              </button>
+            </div>
+          </div>
+
+          {/* Top Segmented Tabs */}
+          <nav className="flex gap-1.5 mt-2.5 w-full overflow-x-auto no-scrollbar">
+            {TOP_TABS.map((t) => {
+              const isActive = activeView === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveView(t.id)}
+                  className="px-2.5 py-1.5 rounded-lg text-[10.5px] font-bold whitespace-nowrap border transition cursor-pointer shrink-0"
+                  style={{
+                    background: isActive ? 'rgba(34, 197, 94, 0.16)' : 'var(--surface)',
+                    color: isActive ? 'var(--accent-bright)' : 'var(--muted)',
+                    borderColor: isActive ? 'var(--border-strong)' : 'var(--border)'
+                  }}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </nav>
+        </header>
+
+        {/* Main Content */}
+        <main className="flex-1 w-full min-w-0 px-3.5 pt-3 pb-24">
+          {activeView === 'dashboard' && (
+            <DashboardScreen
+              ws={ws}
+              currency={currency}
+              today={today}
+              onNavigate={setActiveView}
+              onToggleDuePaid={handleToggleDuePaid}
+            />
+          )}
+
+          {activeView === 'accounts' && (
+            <AccountsScreen
+              ws={ws}
+              currency={currency}
+              today={today}
+              onSaveAccount={(acc: BankAccount) => {
+                updateWorkspace((prev) => ({ ...prev, accounts: upsertById(prev.accounts, acc) }));
+                notify(`Saved ${acc.name}`);
+              }}
+              onDeleteAccount={(id: string) => {
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  accounts: prev.accounts.filter((a) => a.id !== id)
+                }));
+                notify('Account removed');
+              }}
+            />
+          )}
+
+          {activeView === 'calendar' && (
+            <CalendarScreen
+              ws={ws}
+              currency={currency}
+              today={today}
+              onToggleDuePaid={handleToggleDuePaid}
+            />
+          )}
+
+          {activeView === 'plan' && (
+            <PayoffPlanScreen
+              ws={ws}
+              currency={currency}
+              today={today}
+              onUpdatePlan={(extra: number, strategy: PayoffStrategy) =>
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  payoffExtra: extra,
+                  payoffStrategy: strategy
+                }))
+              }
+            />
+          )}
+
+          {activeView === 'emi' && <EmiCalcScreen key={currency} currency={currency} />}
+
+          {activeView === 'loans' && (
+            <LoansScreen
+              ws={ws}
+              currency={currency}
+              today={today}
+              onSaveLoan={(loan: LoanItem) => {
+                updateWorkspace((prev) => ({ ...prev, loans: upsertById(prev.loans, loan) }));
+                notify(`Saved ${loan.name}`);
+              }}
+              onDeleteLoan={(id: string) => {
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  loans: prev.loans.filter((l) => l.id !== id)
+                }));
+                notify('Loan deleted');
+              }}
+            />
+          )}
+
+          {activeView === 'cards' && (
+            <CardsScreen
+              ws={ws}
+              currency={currency}
+              onSaveCard={(card: CreditCardItem) => {
+                updateWorkspace((prev) => ({ ...prev, cards: upsertById(prev.cards, card) }));
+                notify(`Saved ${card.name}`);
+              }}
+              onDeleteCard={(id: string) => {
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  cards: prev.cards.filter((c) => c.id !== id)
+                }));
+                notify('Card deleted');
+              }}
+            />
+          )}
+
+          {activeView === 'chitty' && (
+            <ChittyScreen
+              ws={ws}
+              currency={currency}
+              onSaveChitty={(chitty: ChittyItem) => {
+                updateWorkspace((prev) => ({ ...prev, chitties: upsertById(prev.chitties, chitty) }));
+                notify(`Saved ${chitty.name}`);
+              }}
+              onDeleteChitty={(id: string) => {
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  chitties: prev.chitties.filter((c) => c.id !== id)
+                }));
+                notify('Chitty removed');
+              }}
+            />
+          )}
+
+          {activeView === 'paylater' && (
+            <PayLaterScreen
+              ws={ws}
+              currency={currency}
+              today={today}
+              onSavePayLater={(item: PayLaterItem) => {
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  payLaters: upsertById(prev.payLaters, item)
+                }));
+                notify(`Saved ${item.title}`);
+              }}
+              onDeletePayLater={(id: string) => {
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  payLaters: prev.payLaters.filter((p) => p.id !== id)
+                }));
+                notify('Pay Later removed');
+              }}
+              onTogglePaid={(id: string) =>
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  payLaters: prev.payLaters.map((p) =>
+                    p.id === id ? { ...p, paid: !p.paid } : p
+                  )
+                }))
+              }
+            />
+          )}
+
+          {activeView === 'ious' && (
+            <IousScreen
+              ws={ws}
+              currency={currency}
+              today={today}
+              onSaveIou={(item: LentBorrowedItem) => {
+                updateWorkspace((prev) => ({ ...prev, ious: upsertById(prev.ious, item) }));
+                notify(`Saved entry for ${item.person}`);
+              }}
+              onDeleteIou={(id: string) => {
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  ious: prev.ious.filter((i) => i.id !== id)
+                }));
+                notify('Entry removed');
+              }}
+              onToggleSettled={(id: string) =>
+                updateWorkspace((prev) => ({
+                  ...prev,
+                  ious: prev.ious.map((i) =>
+                    i.id === id ? { ...i, settled: !i.settled } : i
+                  )
+                }))
+              }
+            />
+          )}
+
+          {activeView === 'backup' && (
+            <BackupScreen
+              state={state}
+              currency={currency}
+              onBackupDownloaded={() =>
+                setState((prev) => ({ ...prev, lastBackupAt: new Date().toISOString() }))
+              }
+              onRestoreState={(next) => setState(next)}
+              onLoadSampleData={() =>
+                setState((prev) => ({
+                  ...createSampleAppState(today),
+                  activeWorkspace: prev.activeWorkspace,
+                  theme: prev.theme
+                }))
+              }
+              onClearCurrentWorkspace={() =>
+                updateWorkspace(() => createEmptyWorkspace())
+              }
+              onNotify={notify}
+            />
+          )}
+        </main>
+
+        {/* Toast Feedback */}
+        {toast && (
+          <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-3.5 py-2 rounded-full text-xs font-bold shadow-lg border no-print"
+            style={{
+              background: 'var(--hero-from)',
+              borderColor: 'var(--border-strong)',
+              color: '#FFFFFF'
+            }}
+          >
+            {toast}
+          </div>
+        )}
+
+        {/* Fixed Bottom Navigation */}
+        <nav
+          className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 grid grid-cols-6 border-t px-1 pt-2 pb-2.5 backdrop-blur-md no-print"
+          style={{
+            background: 'color-mix(in srgb, var(--surface) 94%, transparent)',
+            borderColor: 'var(--border)'
+          }}
+        >
+          {BOTTOM_TABS.map((t) => {
+            const Icon = t.icon;
+            const isActive = activeView === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveView(t.id)}
+                className="flex flex-col items-center justify-center gap-0.5 cursor-pointer transition"
+                style={{ color: isActive ? 'var(--accent-bright)' : 'var(--muted)' }}
+              >
+                <Icon size={17} />
+                <span className={`text-[9.5px] ${isActive ? 'font-extrabold' : 'font-semibold'}`}>
+                  {t.label}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+      </div>
+    </div>
+  );
+}
+
+export default App;
