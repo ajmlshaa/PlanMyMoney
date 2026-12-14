@@ -80,6 +80,9 @@ jobs:
             echo "mode=ephemeral" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Set up Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Build Signed Release APK & AAB
         run: |
           cd android
