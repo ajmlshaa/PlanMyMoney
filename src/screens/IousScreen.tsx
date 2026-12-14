@@ -381,8 +381,9 @@ export const IousScreen: React.FC<{
                 required
                 autoFocus
                 type="number"
+                inputMode={currency === 'BHD' ? 'decimal' : 'numeric'}
                 step={currency === 'BHD' ? '0.001' : '1'}
-                min="0.001"
+                min={currency === 'BHD' ? '0.001' : '1'}
                 className={`${inputClass} text-lg font-extrabold tabular`}
                 style={inputStyle}
                 value={partialAmt}

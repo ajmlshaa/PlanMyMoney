@@ -438,8 +438,9 @@ export const SpendsScreen: React.FC<{
           <Field label={`Monthly Salary / Income (${currency})`}>
             <input
               type="number"
+              inputMode={currency === 'BHD' ? 'decimal' : 'numeric'}
               min="0"
-              step={currency === 'BHD' ? '1' : '500'}
+              step={currency === 'BHD' ? '0.001' : '1'}
               className={`${inputClass} tabular font-bold`}
               style={inputStyle}
               value={incomeDraft}
@@ -456,8 +457,9 @@ export const SpendsScreen: React.FC<{
               <Field key={c.id} label={`${c.emoji} ${c.short}`}>
                 <input
                   type="number"
+                  inputMode={currency === 'BHD' ? 'decimal' : 'numeric'}
                   min="0"
-                  step={currency === 'BHD' ? '0.5' : '100'}
+                  step={currency === 'BHD' ? '0.001' : '1'}
                   className={`${inputClass} tabular text-xs`}
                   style={inputStyle}
                   value={budgetsDraft[c.id] ?? ''}
