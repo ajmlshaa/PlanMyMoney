@@ -283,6 +283,119 @@ export function App() {
     notify('Card payment recorded');
   };
 
+  const applyAccountDelta = (
+    accounts: BankAccount[],
+    accountId: string | undefined,
+    delta: number
+  ): BankAccount[] => {
+    if (!accountId || delta === 0) return accounts;
+    return accounts.map((a) =>
+      a.id === accountId
+        ? { ...a, balance: Math.max(0, Number((a.balance + delta).toFixed(3))) }
+        : a
+    );
+  };
+
+  const handleSaveIou = (item: LentBorrowedItem, syncAccountNow: boolean) => {
+    updateWorkspace((prev) => {
+      const existing = prev.ious.find((i) => i.id === item.id);
+      let accounts = prev.accounts;
+      let nextItem: LentBorrowedItem = {
+        ...item,
+        syncedAccountId: undefined,
+        syncedDelta: undefined
+      };
+
+      if (existing?.syncedAccountId && typeof existing.syncedDelta === 'number') {
+        if (!syncAccountNow || !item.linkedAccountId) {
+          accounts = applyAccountDelta(accounts, existing.syncedAccountId, -existing.syncedDelta);
+        } else if (
+          existing.syncedAccountId !== item.linkedAccountId ||
+          existing.direction !== item.direction ||
+          existing.originalAmount !== item.originalAmount
+        ) {
+          accounts = applyAccountDelta(accounts, existing.syncedAccountId, -existing.syncedDelta);
+          const baseAmt =
+            existing.originalAmount === item.originalAmount
+              ? Math.abs(existing.syncedDelta)
+              : Math.max(
+                  0,
+                  Math.abs(existing.syncedDelta) + (item.originalAmount - existing.originalAmount)
+                );
+          const nextDelta = (item.direction === 'lent' ? -1 : 1) * baseAmt;
+          accounts = applyAccountDelta(accounts, item.linkedAccountId, nextDelta);
+          nextItem = {
+            ...item,
+            syncedAccountId: item.linkedAccountId,
+            syncedDelta: nextDelta
+          };
+        } else {
+          nextItem = {
+            ...item,
+            syncedAccountId: existing.syncedAccountId,
+            syncedDelta: existing.syncedDelta
+          };
+        }
+      } else if (syncAccountNow && item.linkedAccountId && !item.settled) {
+        const syncAmt = item.balance > 0 ? item.balance : item.originalAmount;
+        if (syncAmt > 0) {
+          const nextDelta = (item.direction === 'lent' ? -1 : 1) * syncAmt;
+          accounts = applyAccountDelta(accounts, item.linkedAccountId, nextDelta);
+          nextItem = {
+            ...item,
+            syncedAccountId: item.linkedAccountId,
+            syncedDelta: nextDelta
+          };
+        }
+      }
+
+      return {
+        ...prev,
+        accounts,
+        ious: upsertById(prev.ious, nextItem)
+      };
+    });
+    notify(`Saved entry for ${item.person}`);
+  };
+
+  const handleDeleteIou = (id: string) => {
+    updateWorkspace((prev) => {
+      const existing = prev.ious.find((i) => i.id === id);
+      const shouldReverse =
+        existing?.syncedAccountId &&
+        typeof existing.syncedDelta === 'number' &&
+        !existing.settled &&
+        existing.balance === existing.originalAmount;
+      return {
+        ...prev,
+        accounts: shouldReverse
+          ? applyAccountDelta(prev.accounts, existing.syncedAccountId, -existing.syncedDelta!)
+          : prev.accounts,
+        ious: prev.ious.filter((i) => i.id !== id)
+      };
+    });
+    notify('Entry removed');
+  };
+
+  const handleToggleIouSettled = (id: string) => {
+    let message = 'Updated status';
+    updateWorkspace((prev) => {
+      const target = prev.ious.find((i) => i.id === id);
+      if (!target) return prev;
+      const dir = target.settled ? -1 : 1;
+      const bankDelta = (target.direction === 'lent' ? 1 : -1) * target.balance * dir;
+      message = target.settled
+        ? `Reopened ${target.person}`
+        : `Marked ${target.person} as settled`;
+      return {
+        ...prev,
+        accounts: applyAccountDelta(prev.accounts, target.linkedAccountId, bankDelta),
+        ious: prev.ious.map((i) => (i.id === id ? { ...i, settled: !i.settled } : i))
+      };
+    });
+    notify(message);
+  };
+
   const handlePartialPayIou = (id: string, amount: number, accountId?: string) => {
     updateWorkspace((prev) => {
       const target = prev.ious.find((i) => i.id === id);
@@ -292,13 +405,7 @@ export function App() {
 
       return {
         ...prev,
-        accounts: accountId
-          ? prev.accounts.map((a) =>
-              a.id === accountId
-                ? { ...a, balance: Math.max(0, Number((a.balance + bankDelta).toFixed(3))) }
-                : a
-            )
-          : prev.accounts,
+        accounts: applyAccountDelta(prev.accounts, accountId, bankDelta),
         ious: prev.ious.map((i) => {
           if (i.id !== id) return i;
           const nextBal = Math.max(0, Number((i.balance - applied).toFixed(3)));
@@ -817,25 +924,9 @@ export function App() {
               ws={ws}
               currency={currency}
               today={today}
-              onSaveIou={(item: LentBorrowedItem) => {
-                updateWorkspace((prev) => ({ ...prev, ious: upsertById(prev.ious, item) }));
-                notify(`Saved entry for ${item.person}`);
-              }}
-              onDeleteIou={(id: string) => {
-                updateWorkspace((prev) => ({
-                  ...prev,
-                  ious: prev.ious.filter((i) => i.id !== id)
-                }));
-                notify('Entry removed');
-              }}
-              onToggleSettled={(id: string) =>
-                updateWorkspace((prev) => ({
-                  ...prev,
-                  ious: prev.ious.map((i) =>
-                    i.id === id ? { ...i, settled: !i.settled } : i
-                  )
-                }))
-              }
+              onSaveIou={handleSaveIou}
+              onDeleteIou={handleDeleteIou}
+              onToggleSettled={handleToggleIouSettled}
               onPartialPayIou={handlePartialPayIou}
             />
           )}

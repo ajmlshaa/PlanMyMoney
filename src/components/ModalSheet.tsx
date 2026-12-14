@@ -8,19 +8,32 @@ export const ModalSheet: React.FC<{
   children: React.ReactNode;
 }> = ({ open, title, onClose, children }) => {
   if (!open) return null;
+
+  const handleFocusCapture = (e: React.FocusEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    const tag = target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
+      window.setTimeout(() => {
+        target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }, 250);
+    }
+  };
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/65 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[88vh] overflow-y-auto"
+        className="w-full max-w-md rounded-t-2xl sm:rounded-2xl p-4 max-h-[92%] overflow-y-auto overscroll-contain"
         style={{
           background: 'var(--surface)',
           border: '1px solid var(--border-strong)',
           color: 'var(--text)'
         }}
         onClick={(e) => e.stopPropagation()}
+        onFocusCapture={handleFocusCapture}
       >
         <div className="flex items-center justify-between pb-3 mb-3 border-b" style={{ borderColor: 'var(--border)' }}>
           <h3 className="text-sm font-bold">{title}</h3>

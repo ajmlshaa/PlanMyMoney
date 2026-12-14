@@ -8,7 +8,7 @@ export const IousScreen: React.FC<{
   ws: WorkspaceData;
   currency: CurrencyCode;
   today: Date;
-  onSaveIou: (item: LentBorrowedItem) => void;
+  onSaveIou: (item: LentBorrowedItem, syncAccountNow: boolean) => void;
   onDeleteIou: (id: string) => void;
   onToggleSettled: (id: string) => void;
   onPartialPayIou: (id: string, amount: number, accountId?: string) => void;
@@ -24,6 +24,10 @@ export const IousScreen: React.FC<{
   const [originalAmount, setOriginalAmount] = useState('');
   const [balance, setBalance] = useState('');
   const [dueDate, setDueDate] = useState(toIsoDate(today));
+  const [linkedAccountId, setLinkedAccountId] = useState('');
+  const [syncAccountNow, setSyncAccountNow] = useState(true);
+
+  const accountMap = new Map(ws.accounts.map((a) => [a.id, a]));
 
   const openAdd = () => {
     setEditing(null);
@@ -32,6 +36,9 @@ export const IousScreen: React.FC<{
     setOriginalAmount('');
     setBalance('');
     setDueDate(toIsoDate(today));
+    const defaultAcc = ws.accounts[0]?.id ?? '';
+    setLinkedAccountId(defaultAcc);
+    setSyncAccountNow(Boolean(defaultAcc));
     setOpen(true);
   };
 
@@ -42,6 +49,8 @@ export const IousScreen: React.FC<{
     setOriginalAmount(String(item.originalAmount));
     setBalance(String(item.balance));
     setDueDate(item.dueDate);
+    setLinkedAccountId(item.linkedAccountId ?? '');
+    setSyncAccountNow(Boolean(item.syncedAccountId));
     setOpen(true);
   };
 
@@ -50,16 +59,22 @@ export const IousScreen: React.FC<{
     if (!person.trim()) return;
     const orig = Math.max(0, Number(originalAmount) || 0);
     const bal = balance === '' ? orig : Math.max(0, Number(balance) || 0);
-    onSaveIou({
-      id: editing?.id ?? newId('iou'),
-      direction,
-      person: person.trim(),
-      originalAmount: orig,
-      balance: bal,
-      createdDate: editing?.createdDate ?? toIsoDate(today),
-      dueDate,
-      settled: bal <= 0 ? true : editing?.settled ?? false
-    });
+    onSaveIou(
+      {
+        id: editing?.id ?? newId('iou'),
+        direction,
+        person: person.trim(),
+        originalAmount: orig,
+        balance: bal,
+        createdDate: editing?.createdDate ?? toIsoDate(today),
+        dueDate,
+        settled: bal <= 0 ? true : editing?.settled ?? false,
+        linkedAccountId: linkedAccountId || undefined,
+        syncedAccountId: editing?.syncedAccountId,
+        syncedDelta: editing?.syncedDelta
+      },
+      Boolean(linkedAccountId) && syncAccountNow
+    );
     setOpen(false);
   };
 
@@ -119,6 +134,9 @@ export const IousScreen: React.FC<{
                     </div>
                     <div className="text-[11px] mt-0.5" style={{ color: 'var(--muted)' }}>
                       Added {formatDateShort(item.createdDate)} · Due {formatDateShort(item.dueDate)}
+                      {item.linkedAccountId && accountMap.get(item.linkedAccountId)
+                        ? ` · ${accountMap.get(item.linkedAccountId)!.name}`
+                        : ''}
                     </div>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -277,6 +295,56 @@ export const IousScreen: React.FC<{
               onChange={(e) => setDueDate(e.target.value)}
             />
           </Field>
+          <Field
+            label={
+              direction === 'lent'
+                ? 'Paid From Bank Account'
+                : 'Received In Bank Account'
+            }
+          >
+            <select
+              className={inputClass}
+              style={inputStyle}
+              value={linkedAccountId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                setLinkedAccountId(nextId);
+                if (!editing && nextId && !linkedAccountId) {
+                  setSyncAccountNow(true);
+                }
+              }}
+            >
+              <option value="">Cash / Not linked (IOU only)</option>
+              {ws.accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} ({formatMoney(a.balance, currency)})
+                </option>
+              ))}
+            </select>
+          </Field>
+          {linkedAccountId && (
+            <label className="flex items-start gap-2 text-xs mb-3 cursor-pointer">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={syncAccountNow}
+                onChange={(e) => setSyncAccountNow(e.target.checked)}
+              />
+              <span>
+                {(() => {
+                  const origNum = Math.max(0, Number(originalAmount) || 0);
+                  const balNum = balance === '' ? origNum : Math.max(0, Number(balance) || 0);
+                  const amtLabel = formatMoney(
+                    editing?.syncedAccountId ? origNum : balNum > 0 ? balNum : origNum,
+                    currency
+                  );
+                  return direction === 'lent'
+                    ? `Deduct ${amtLabel} from selected bank account`
+                    : `Add ${amtLabel} to selected bank account`;
+                })()}
+              </span>
+            </label>
+          )}
           <button
             type="submit"
             className="w-full py-2.5 rounded-xl font-bold text-sm mt-2 cursor-pointer"

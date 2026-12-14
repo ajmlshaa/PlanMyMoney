@@ -128,6 +128,8 @@ export interface LentBorrowedItem {
   dueDate: string; // YYYY-MM-DD
   settled: boolean;
   linkedAccountId?: string;
+  syncedAccountId?: string;
+  syncedDelta?: number;
 }
 
 export type GoalPriority = 'high' | 'medium' | 'low';
