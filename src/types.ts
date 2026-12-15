@@ -25,10 +25,58 @@ export interface TransactionItem {
   category: ExpenseCategory;
   amount: number;
   date: string; // YYYY-MM-DD
+  createdAt?: string; // ISO timestamp for intra-day ordering
   paymentMethod?: 'bank' | 'card' | 'cash';
   accountId?: string;
   cardId?: string;
   notes?: string;
+}
+
+export interface AccountTransfer {
+  id: string;
+  fromAccountId: string;
+  toAccountId: string;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  createdAt: string; // ISO timestamp
+  note?: string;
+}
+
+export type AccountEventSource =
+  | 'loan'
+  | 'card'
+  | 'chitty'
+  | 'paylater'
+  | 'bill'
+  | 'iou'
+  | 'adjustment'
+  | 'opening';
+
+export interface AccountEvent {
+  id: string;
+  accountId: string;
+  source: AccountEventSource;
+  sourceId?: string;
+  title: string;
+  subtitle?: string;
+  delta: number; // positive = credit (+), negative = debit (-)
+  date: string; // YYYY-MM-DD
+  createdAt: string; // ISO timestamp
+  balanceAfter?: number;
+}
+
+export type CardEventSource = 'payment' | 'due_paid' | 'adjustment' | 'opening';
+
+export interface CardEvent {
+  id: string;
+  cardId: string;
+  source: CardEventSource;
+  title: string;
+  subtitle?: string;
+  delta: number; // positive = bill increased (+), negative = bill paid/reduced (-)
+  date: string; // YYYY-MM-DD
+  createdAt: string; // ISO timestamp
+  balanceAfter?: number;
 }
 
 export interface BankAccount {
@@ -166,6 +214,9 @@ export interface GoalItem {
 
 export interface WorkspaceData {
   accounts: BankAccount[];
+  transfers: AccountTransfer[];
+  accountEvents: AccountEvent[];
+  cardEvents: CardEvent[];
   loans: LoanItem[];
   cards: CreditCardItem[];
   chitties: ChittyItem[];

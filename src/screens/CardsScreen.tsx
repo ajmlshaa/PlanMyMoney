@@ -1,21 +1,40 @@
-import React, { useState } from 'react';
-import { Plus, Pencil, Trash2, CreditCard, ShieldCheck } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  CreditCard,
+  ShieldCheck,
+  ArrowLeft,
+  ArrowUpRight,
+  ArrowDownLeft,
+  ChevronRight,
+  History,
+  Search
+} from 'lucide-react';
 import type { CreditCardItem, CurrencyCode, WorkspaceData } from '../types';
-import { formatMoney, newId } from '../utils/format';
+import { buildCardHistory, getCardActivityKindLabel } from '../utils/accountHistory';
+import { formatDateShort, formatMoney, newId, toIsoDate } from '../utils/format';
 import { Field, ModalSheet, inputClass, inputStyle } from '../components/ModalSheet';
 
 export const CardsScreen: React.FC<{
   ws: WorkspaceData;
   currency: CurrencyCode;
+  today: Date;
   onSaveCard: (card: CreditCardItem) => void;
   onDeleteCard: (id: string) => void;
   onPayCard: (cardId: string, amount: number, accountId?: string) => void;
-}> = ({ ws, currency, onSaveCard, onDeleteCard, onPayCard }) => {
+}> = ({ ws, currency, today, onSaveCard, onDeleteCard, onPayCard }) => {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<CreditCardItem | null>(null);
   const [payingCard, setPayingCard] = useState<CreditCardItem | null>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payAccountId, setPayAccountId] = useState('');
+
+  // Separate credit card history state
+  const [historyCardId, setHistoryCardId] = useState<string | null>(null);
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'spends' | 'payments'>('all');
+  const [historySearch, setHistorySearch] = useState('');
 
   const [name, setName] = useState('');
   const [issuer, setIssuer] = useState('');
@@ -27,6 +46,80 @@ export const CardsScreen: React.FC<{
   const [linkedAccountId, setLinkedAccountId] = useState('');
 
   const accountMap = new Map(ws.accounts.map((a) => [a.id, a]));
+
+  const historyCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const c of ws.cards) {
+      counts.set(c.id, buildCardHistory(ws, c.id).length);
+    }
+    return counts;
+  }, [ws]);
+
+  const selectedCard = historyCardId
+    ? ws.cards.find((c) => c.id === historyCardId) ?? null
+    : null;
+
+  const cardHistory = useMemo(
+    () => (selectedCard ? buildCardHistory(ws, selectedCard.id) : []),
+    [ws, selectedCard]
+  );
+
+  const totalSpends = useMemo(
+    () => cardHistory.filter((e) => e.delta > 0).reduce((s, e) => s + e.delta, 0),
+    [cardHistory]
+  );
+  const totalPayments = useMemo(
+    () => cardHistory.filter((e) => e.delta < 0).reduce((s, e) => s + Math.abs(e.delta), 0),
+    [cardHistory]
+  );
+
+  const filteredCardHistory = useMemo(() => {
+    const q = historySearch.trim().toLowerCase();
+    return cardHistory.filter((e) => {
+      if (historyFilter === 'spends' && e.delta <= 0) return false;
+      if (historyFilter === 'payments' && e.delta >= 0) return false;
+      if (!q) return true;
+      return (
+        e.title.toLowerCase().includes(q) ||
+        (e.subtitle?.toLowerCase().includes(q) ?? false) ||
+        (e.note?.toLowerCase().includes(q) ?? false) ||
+        getCardActivityKindLabel(e.kind).toLowerCase().includes(q)
+      );
+    });
+  }, [cardHistory, historyFilter, historySearch]);
+
+  const todayIso = toIsoDate(today);
+  const yestDate = new Date(today);
+  yestDate.setDate(yestDate.getDate() - 1);
+  const yesterdayIso = toIsoDate(yestDate);
+
+  const formatGroupDate = (iso: string) => {
+    if (iso === todayIso) return 'Today';
+    if (iso === yesterdayIso) return 'Yesterday';
+    return formatDateShort(iso);
+  };
+
+  const groupedCardHistory = useMemo(() => {
+    const map = new Map<string, typeof filteredCardHistory>();
+    for (const item of filteredCardHistory) {
+      const arr = map.get(item.date) ?? [];
+      arr.push(item);
+      map.set(item.date, arr);
+    }
+    return map;
+  }, [filteredCardHistory]);
+
+  const openCardHistory = (cardId: string) => {
+    setHistoryCardId(cardId);
+    setHistoryFilter('all');
+    setHistorySearch('');
+  };
+
+  const openPayModal = (c: CreditCardItem) => {
+    setPayingCard(c);
+    setPayAmount(currency === 'BHD' ? c.balance.toFixed(3) : String(Math.round(c.balance)));
+    setPayAccountId(c.linkedAccountId ?? ws.accounts[0]?.id ?? '');
+  };
 
   const openAdd = () => {
     setEditing(null);
@@ -74,144 +167,376 @@ export const CardsScreen: React.FC<{
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-base font-extrabold">Credit Cards ({currency})</h2>
-          <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
-            Track bill utilization and keep every card under 30%.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={openAdd}
-          className="flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-full cursor-pointer"
-          style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
-        >
-          <Plus size={14} /> Add card
-        </button>
-      </div>
+      {selectedCard ? (
+        <>
+          {/* Card History Header */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => setHistoryCardId(null)}
+                className="w-8 h-8 rounded-full border flex items-center justify-center cursor-pointer shrink-0"
+                style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
+                title="Back to credit cards"
+              >
+                <ArrowLeft size={15} />
+              </button>
+              <div className="min-w-0">
+                <h2 className="text-base font-extrabold truncate">{selectedCard.name}</h2>
+                <p className="text-[11px] truncate" style={{ color: 'var(--muted)' }}>
+                  {selectedCard.issuer} · Due on {selectedCard.dueDay} · Card Statement
+                </p>
+              </div>
+            </div>
+            {selectedCard.balance > 0 && (
+              <button
+                type="button"
+                onClick={() => openPayModal(selectedCard)}
+                className="text-xs font-bold px-3 py-1.5 rounded-full cursor-pointer shrink-0"
+                style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+              >
+                + Pay Bill
+              </button>
+            )}
+          </div>
 
-      {ws.cards.length === 0 ? (
-        <div
-          className="rounded-2xl p-6 text-center border text-xs"
-          style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--muted)' }}
-        >
-          No {currency} credit cards added yet.
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          {ws.cards.map((c) => {
-            const pct = c.limit > 0 ? Math.min(100, Math.round((c.balance / c.limit) * 100)) : 0;
-            const minDue = c.balance * (c.minDuePercent / 100);
+          {/* Card Summary Strip */}
+          {(() => {
+            const pct =
+              selectedCard.limit > 0
+                ? Math.min(100, Math.round((selectedCard.balance / selectedCard.limit) * 100))
+                : 0;
             const barColor = pct > 60 ? '#F87171' : pct > 30 ? '#FBBF24' : '#4ADE80';
-            const acc = c.linkedAccountId ? accountMap.get(c.linkedAccountId) : undefined;
-
+            const available = Math.max(0, selectedCard.limit - selectedCard.balance);
             return (
               <div
-                key={c.id}
                 className="rounded-2xl p-3.5 border space-y-2.5"
                 style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
-                      style={{ background: 'var(--surface-2)', color: 'var(--accent-bright)' }}
-                    >
-                      <CreditCard size={18} />
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase" style={{ color: 'var(--muted)' }}>
+                      Current Bill
                     </div>
-                    <div>
-                      <div className="text-sm font-bold">{c.name}</div>
-                      <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
-                        {c.issuer} · Due on {c.dueDay}
-                        {acc ? ` · ${acc.name}` : ''}
-                      </div>
+                    <div className="text-sm font-extrabold tabular mt-0.5">
+                      {formatMoney(selectedCard.balance, currency)}
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => openEdit(c)}
-                      className="p-1.5 rounded-lg cursor-pointer"
-                      style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}
-                    >
-                      <Pencil size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteCard(c.id)}
-                      className="p-1.5 rounded-lg cursor-pointer"
-                      style={{ background: 'var(--surface-2)', color: 'var(--danger)' }}
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase" style={{ color: 'var(--muted)' }}>
+                      Spends (+)
+                    </div>
+                    <div className="text-sm font-extrabold tabular mt-0.5" style={{ color: 'var(--danger)' }}>
+                      +{formatMoney(totalSpends, currency)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase" style={{ color: 'var(--muted)' }}>
+                      Payments (-)
+                    </div>
+                    <div className="text-sm font-extrabold tabular mt-0.5" style={{ color: 'var(--accent-bright)' }}>
+                      -{formatMoney(totalPayments, currency)}
+                    </div>
                   </div>
                 </div>
-
-                <div className="grid grid-cols-3 gap-2 text-xs">
-                  <div>
-                    <div className="text-[10px]" style={{ color: 'var(--muted)' }}>Current bill</div>
-                    <div className="font-extrabold tabular">{formatMoney(c.balance, currency)}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px]" style={{ color: 'var(--muted)' }}>Minimum due</div>
-                    <div className="font-bold tabular">{formatMoney(minDue, currency)}</div>
-                  </div>
-                  <div>
-                    <div className="text-[10px]" style={{ color: 'var(--muted)' }}>Limit</div>
-                    <div className="font-bold tabular">{formatMoney(c.limit, currency)}</div>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-[11px] mb-1">
+                <div className="pt-2 border-t space-y-1" style={{ borderColor: 'var(--border)' }}>
+                  <div className="flex justify-between text-[11px]">
                     <span className="font-bold" style={{ color: barColor }}>
-                      {pct}% used {pct > 30 ? '· Above 30% target' : '· Healthy'}
+                      {pct}% of {formatMoney(selectedCard.limit, currency)} used
                     </span>
-                    <span style={{ color: 'var(--muted)' }}>{c.apr}% APR</span>
+                    <span className="tabular" style={{ color: 'var(--muted)' }}>
+                      Avail {formatMoney(available, currency)}
+                    </span>
                   </div>
-                  <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--surface-2)' }}>
+                  <div className="h-1.5 rounded-full overflow-hidden" style={{ background: 'var(--surface-2)' }}>
                     <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: barColor }} />
                   </div>
                 </div>
-
-                {c.balance > 0 && (
-                  <div className="pt-2 border-t flex justify-end" style={{ borderColor: 'var(--border)' }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setPayingCard(c);
-                        setPayAmount(currency === 'BHD' ? c.balance.toFixed(3) : String(Math.round(c.balance)));
-                        setPayAccountId(c.linkedAccountId ?? ws.accounts[0]?.id ?? '');
-                      }}
-                      className="text-xs font-bold px-3 py-1.5 rounded-xl cursor-pointer"
-                      style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
-                    >
-                      + Pay Bill / Partial
-                    </button>
-                  </div>
-                )}
               </div>
             );
-          })}
-        </div>
-      )}
+          })()}
 
-      {/* Credit Card Tips */}
-      <div
-        className="rounded-2xl p-3.5 border space-y-2"
-        style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
-      >
-        <div className="flex items-center gap-1.5 text-xs font-bold" style={{ color: 'var(--accent-bright)' }}>
-          <ShieldCheck size={15} /> Credit card tips
-        </div>
-        <ul className="space-y-1.5 text-[11px] list-disc pl-4" style={{ color: 'var(--muted)' }}>
-          <li>Pay the total due, not just the minimum, by the due date to avoid steep interest.</li>
-          <li>Interest-free days only apply when you clear the full statement every month.</li>
-          <li>Keep card utilization under 30% of its limit to protect your credit score.</li>
-          <li>Avoid cash withdrawals on credit cards—interest starts from day one.</li>
-        </ul>
-      </div>
+          {/* Filter, Search & Date-Grouped Card Ledger */}
+          <div
+            className="rounded-2xl p-3.5 border space-y-3"
+            style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold">
+                Card Activity ({filteredCardHistory.length})
+              </span>
+              <div className="flex gap-1">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'spends', label: 'Spends' },
+                    { id: 'payments', label: 'Payments' }
+                  ] as const
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setHistoryFilter(f.id)}
+                    className="px-2.5 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer"
+                    style={{
+                      background: historyFilter === f.id ? 'var(--accent)' : 'var(--surface-2)',
+                      color: historyFilter === f.id ? 'var(--accent-fg)' : 'var(--muted)'
+                    }}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="relative">
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2"
+                style={{ color: 'var(--muted)' }}
+              />
+              <input
+                type="text"
+                placeholder="Search spends, payments, notes..."
+                className="w-full rounded-xl pl-8 pr-3 py-1.5 text-xs border outline-none"
+                style={{
+                  background: 'var(--surface-2)',
+                  borderColor: 'var(--border)',
+                  color: 'var(--text)'
+                }}
+                value={historySearch}
+                onChange={(e) => setHistorySearch(e.target.value)}
+              />
+            </div>
+
+            {filteredCardHistory.length === 0 ? (
+              <div className="text-xs py-6 text-center" style={{ color: 'var(--muted)' }}>
+                No transactions or bill payments recorded for {selectedCard.name} yet.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {Array.from(groupedCardHistory.entries()).map(([dateIso, items]) => (
+                  <div key={dateIso} className="space-y-1.5">
+                    <div className="text-[11px] font-bold px-0.5" style={{ color: 'var(--muted)' }}>
+                      {formatGroupDate(dateIso)}
+                    </div>
+                    {items.map((entry) => {
+                      const isBillUp = entry.delta > 0;
+                      return (
+                        <div
+                          key={entry.id}
+                          className="rounded-xl p-2.5 border flex items-center justify-between gap-2"
+                          style={{ background: 'var(--surface-2)', borderColor: 'var(--border)' }}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div
+                              className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+                              style={{
+                                background: isBillUp
+                                  ? 'rgba(248, 113, 113, 0.14)'
+                                  : 'rgba(74, 222, 128, 0.14)',
+                                color: isBillUp ? 'var(--danger)' : 'var(--accent-bright)'
+                              }}
+                            >
+                              {isBillUp ? <ArrowUpRight size={14} /> : <ArrowDownLeft size={14} />}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold truncate">{entry.title}</div>
+                              <div className="text-[10.5px] flex items-center gap-1.5 flex-wrap" style={{ color: 'var(--muted)' }}>
+                                <span
+                                  className="px-1.5 py-0.2 rounded font-semibold"
+                                  style={{ background: 'var(--surface)', color: 'var(--muted)' }}
+                                >
+                                  {getCardActivityKindLabel(entry.kind)}
+                                </span>
+                                {entry.subtitle && <span className="truncate">· {entry.subtitle}</span>}
+                                {entry.note && <span className="truncate">· {entry.note}</span>}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <div
+                              className="text-xs font-extrabold tabular"
+                              style={{ color: isBillUp ? 'var(--danger)' : 'var(--accent-bright)' }}
+                            >
+                              {isBillUp ? '+' : '-'}
+                              {formatMoney(Math.abs(entry.delta), currency)}
+                            </div>
+                            {typeof entry.balanceAfter === 'number' && (
+                              <div className="text-[9.5px] tabular" style={{ color: 'var(--muted)' }}>
+                                Bill {formatMoney(entry.balanceAfter, currency)}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-extrabold">Credit Cards ({currency})</h2>
+              <p className="text-[11px]" style={{ color: 'var(--muted)' }}>
+                Tap a card for statement history, or pay bill under 30%.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openAdd}
+              className="flex items-center gap-1 text-xs font-bold px-3 py-1.5 rounded-full cursor-pointer"
+              style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+            >
+              <Plus size={14} /> Add card
+            </button>
+          </div>
+
+          {ws.cards.length === 0 ? (
+            <div
+              className="rounded-2xl p-6 text-center border text-xs"
+              style={{ background: 'var(--surface)', borderColor: 'var(--border)', color: 'var(--muted)' }}
+            >
+              No {currency} credit cards added yet.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {ws.cards.map((c) => {
+                const pct = c.limit > 0 ? Math.min(100, Math.round((c.balance / c.limit) * 100)) : 0;
+                const minDue = c.balance * (c.minDuePercent / 100);
+                const barColor = pct > 60 ? '#F87171' : pct > 30 ? '#FBBF24' : '#4ADE80';
+                const acc = c.linkedAccountId ? accountMap.get(c.linkedAccountId) : undefined;
+                const histCount = historyCounts.get(c.id) ?? 0;
+
+                return (
+                  <div
+                    key={c.id}
+                    onClick={() => openCardHistory(c.id)}
+                    className="rounded-2xl p-3.5 border space-y-2.5 cursor-pointer transition active:scale-[0.99]"
+                    style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div
+                          className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0"
+                          style={{ background: 'var(--surface-2)', color: 'var(--accent-bright)' }}
+                        >
+                          <CreditCard size={18} />
+                        </div>
+                        <div>
+                          <div className="text-sm font-bold flex items-center gap-1">
+                            <span>{c.name}</span>
+                            <ChevronRight size={14} style={{ color: 'var(--muted)' }} />
+                          </div>
+                          <div className="text-[11px]" style={{ color: 'var(--muted)' }}>
+                            {c.issuer} · Due on {c.dueDay}
+                            {acc ? ` · ${acc.name}` : ''}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openEdit(c);
+                          }}
+                          className="p-1.5 rounded-lg cursor-pointer"
+                          style={{ background: 'var(--surface-2)', color: 'var(--muted)' }}
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteCard(c.id);
+                          }}
+                          className="p-1.5 rounded-lg cursor-pointer"
+                          style={{ background: 'var(--surface-2)', color: 'var(--danger)' }}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-xs">
+                      <div>
+                        <div className="text-[10px]" style={{ color: 'var(--muted)' }}>Current bill</div>
+                        <div className="font-extrabold tabular">{formatMoney(c.balance, currency)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px]" style={{ color: 'var(--muted)' }}>Minimum due</div>
+                        <div className="font-bold tabular">{formatMoney(minDue, currency)}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px]" style={{ color: 'var(--muted)' }}>Limit</div>
+                        <div className="font-bold tabular">{formatMoney(c.limit, currency)}</div>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex justify-between text-[11px] mb-1">
+                        <span className="font-bold" style={{ color: barColor }}>
+                          {pct}% used {pct > 30 ? '· Above 30% target' : '· Healthy'}
+                        </span>
+                        <span style={{ color: 'var(--muted)' }}>{c.apr}% APR</span>
+                      </div>
+                      <div className="h-2 rounded-full overflow-hidden" style={{ background: 'var(--surface-2)' }}>
+                        <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: barColor }} />
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t flex items-center justify-between gap-2" style={{ borderColor: 'var(--border)' }}>
+                      <span
+                        className="text-[11px] font-semibold flex items-center gap-1"
+                        style={{ color: 'var(--muted)' }}
+                      >
+                        <History size={12} style={{ color: 'var(--accent-bright)' }} />
+                        History ({histCount})
+                      </span>
+                      {c.balance > 0 && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openPayModal(c);
+                          }}
+                          className="text-xs font-bold px-3 py-1.5 rounded-xl cursor-pointer"
+                          style={{ background: 'var(--accent)', color: 'var(--accent-fg)' }}
+                        >
+                          + Pay Bill / Partial
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Credit Card Tips */}
+          <div
+            className="rounded-2xl p-3.5 border space-y-2"
+            style={{ background: 'var(--surface)', borderColor: 'var(--border)' }}
+          >
+            <div className="flex items-center gap-1.5 text-xs font-bold" style={{ color: 'var(--accent-bright)' }}>
+              <ShieldCheck size={15} /> Credit card tips
+            </div>
+            <ul className="space-y-1.5 text-[11px] list-disc pl-4" style={{ color: 'var(--muted)' }}>
+              <li>Pay the total due, not just the minimum, by the due date to avoid steep interest.</li>
+              <li>Interest-free days only apply when you clear the full statement every month.</li>
+              <li>Keep card utilization under 30% of its limit to protect your credit score.</li>
+              <li>Avoid cash withdrawals on credit cards—interest starts from day one.</li>
+            </ul>
+          </div>
+        </>
+      )}
 
       <ModalSheet
         open={open}

@@ -3,6 +3,17 @@ import { createEmptyWorkspace, createSampleAppState } from './data/sampleData';
 
 const STORAGE_KEY = 'plan_my_money_state_v1';
 
+function normalizeWorkspace(raw?: Partial<AppState['workspaces']['INR']>) {
+  const base = createEmptyWorkspace();
+  return {
+    ...base,
+    ...raw,
+    transfers: Array.isArray(raw?.transfers) ? raw.transfers : base.transfers,
+    accountEvents: Array.isArray(raw?.accountEvents) ? raw.accountEvents : base.accountEvents,
+    cardEvents: Array.isArray(raw?.cardEvents) ? raw.cardEvents : base.cardEvents
+  };
+}
+
 export function loadAppState(): AppState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
@@ -23,8 +34,8 @@ export function loadAppState(): AppState {
       reminderHour: typeof parsed.reminderHour === 'number' ? parsed.reminderHour : 9,
       appLockEnabled: Boolean(parsed.appLockEnabled),
       workspaces: {
-        INR: { ...createEmptyWorkspace(), ...parsed.workspaces.INR },
-        BHD: { ...createEmptyWorkspace(), ...parsed.workspaces.BHD }
+        INR: normalizeWorkspace(parsed.workspaces.INR),
+        BHD: normalizeWorkspace(parsed.workspaces.BHD)
       }
     };
   } catch {
@@ -60,8 +71,8 @@ export function parseBackupJson(jsonText: string): AppState | null {
       reminderHour: typeof parsed.reminderHour === 'number' ? parsed.reminderHour : 9,
       appLockEnabled: Boolean(parsed.appLockEnabled),
       workspaces: {
-        INR: { ...createEmptyWorkspace(), ...parsed.workspaces.INR },
-        BHD: { ...createEmptyWorkspace(), ...parsed.workspaces.BHD }
+        INR: normalizeWorkspace(parsed.workspaces.INR),
+        BHD: normalizeWorkspace(parsed.workspaces.BHD)
       }
     };
   } catch {

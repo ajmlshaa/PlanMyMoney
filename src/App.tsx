@@ -12,9 +12,13 @@ import {
   Plus
 } from 'lucide-react';
 import type {
+  AccountEvent,
+  AccountEventSource,
+  AccountTransfer,
   ActiveView,
   AppState,
   BankAccount,
+  CardEvent,
   ChittyItem,
   CreditCardItem,
   CurrencyCode,
@@ -76,6 +80,7 @@ export function App() {
   const [locked, setLocked] = useState<boolean>(() => loadAppState().appLockEnabled);
   const [activeView, setActiveView] = useState<ActiveView>('dashboard');
   const [fabOpen, setFabOpen] = useState(false);
+  const [accountsInitialAction, setAccountsInitialAction] = useState<'transfer' | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [today] = useState(() => new Date());
 
@@ -264,42 +269,281 @@ export function App() {
     notify('Goal contribution added');
   };
 
-  const handlePayCard = (cardId: string, amount: number, accountId?: string) => {
-    updateWorkspace((prev) => ({
-      ...prev,
-      accounts: accountId
-        ? prev.accounts.map((a) =>
-            a.id === accountId
-              ? { ...a, balance: Math.max(0, Number((a.balance - amount).toFixed(3))) }
-              : a
-          )
-        : prev.accounts,
-      cards: prev.cards.map((c) =>
-        c.id === cardId
-          ? { ...c, balance: Math.max(0, Number((c.balance - amount).toFixed(3))) }
-          : c
-      )
-    }));
-    notify('Card payment recorded');
+  const applyAccountChange = (
+    accounts: BankAccount[],
+    accountEvents: AccountEvent[],
+    accountId: string | undefined,
+    delta: number,
+    meta: { source: AccountEventSource; title: string; subtitle?: string; sourceId?: string }
+  ): { accounts: BankAccount[]; accountEvents: AccountEvent[] } => {
+    if (!accountId || delta === 0) return { accounts, accountEvents };
+    const target = accounts.find((a) => a.id === accountId);
+    if (!target) return { accounts, accountEvents };
+
+    const nextBalance = Math.max(0, Number((target.balance + delta).toFixed(3)));
+    const actualDelta = Number((nextBalance - target.balance).toFixed(3));
+    if (actualDelta === 0) return { accounts, accountEvents };
+
+    const nextAccounts = accounts.map((a) =>
+      a.id === accountId ? { ...a, balance: nextBalance } : a
+    );
+    const ev: AccountEvent = {
+      id: newId('aev'),
+      accountId,
+      source: meta.source,
+      sourceId: meta.sourceId,
+      title: meta.title,
+      subtitle: meta.subtitle,
+      delta: actualDelta,
+      date: toIsoDate(today),
+      createdAt: new Date().toISOString(),
+      balanceAfter: nextBalance
+    };
+    return {
+      accounts: nextAccounts,
+      accountEvents: [ev, ...accountEvents]
+    };
   };
 
-  const applyAccountDelta = (
-    accounts: BankAccount[],
-    accountId: string | undefined,
-    delta: number
-  ): BankAccount[] => {
-    if (!accountId || delta === 0) return accounts;
-    return accounts.map((a) =>
-      a.id === accountId
-        ? { ...a, balance: Math.max(0, Number((a.balance + delta).toFixed(3))) }
-        : a
-    );
+  const handleSaveAccount = (acc: BankAccount) => {
+    updateWorkspace((prev) => {
+      const existing = prev.accounts.find((a) => a.id === acc.id);
+      let accountEvents = prev.accountEvents ?? [];
+      if (!existing && acc.balance > 0) {
+        accountEvents = [
+          {
+            id: newId('aev'),
+            accountId: acc.id,
+            source: 'opening',
+            title: 'Opening Balance',
+            subtitle: acc.accountType,
+            delta: Number(acc.balance.toFixed(3)),
+            date: toIsoDate(today),
+            createdAt: new Date().toISOString(),
+            balanceAfter: Number(acc.balance.toFixed(3))
+          },
+          ...accountEvents
+        ];
+      } else if (existing && Math.abs(acc.balance - existing.balance) > 0.0001) {
+        const diff = Number((acc.balance - existing.balance).toFixed(3));
+        accountEvents = [
+          {
+            id: newId('aev'),
+            accountId: acc.id,
+            source: 'adjustment',
+            title: 'Balance Adjustment',
+            subtitle: 'Manual edit',
+            delta: diff,
+            date: toIsoDate(today),
+            createdAt: new Date().toISOString(),
+            balanceAfter: Number(acc.balance.toFixed(3))
+          },
+          ...accountEvents
+        ];
+      }
+      return {
+        ...prev,
+        accounts: upsertById(prev.accounts, acc),
+        accountEvents
+      };
+    });
+    notify(`Saved ${acc.name}`);
+  };
+
+  const handleDeleteAccount = (id: string) => {
+    updateWorkspace((prev) => ({
+      ...prev,
+      accounts: prev.accounts.filter((a) => a.id !== id),
+      accountEvents: (prev.accountEvents ?? []).filter((e) => e.accountId !== id)
+    }));
+    notify('Account removed');
+  };
+
+  const handleTransferBalance = (input: {
+    fromAccountId: string;
+    toAccountId: string;
+    amount: number;
+    date: string;
+    note?: string;
+  }): boolean => {
+    const { fromAccountId, toAccountId, amount, date, note } = input;
+    if (!fromAccountId || !toAccountId || fromAccountId === toAccountId) {
+      notify('Choose two different accounts');
+      return false;
+    }
+    const cleanAmount = Number(amount.toFixed(3));
+    if (cleanAmount <= 0) {
+      notify('Enter a valid transfer amount');
+      return false;
+    }
+    const fromAcc = ws.accounts.find((a) => a.id === fromAccountId);
+    const toAcc = ws.accounts.find((a) => a.id === toAccountId);
+    if (!fromAcc || !toAcc) {
+      notify('Selected account not found');
+      return false;
+    }
+    if (cleanAmount > fromAcc.balance + 0.0001) {
+      notify(`Insufficient balance in ${fromAcc.name}`);
+      return false;
+    }
+
+    const transfer: AccountTransfer = {
+      id: newId('tr'),
+      fromAccountId,
+      toAccountId,
+      amount: cleanAmount,
+      date: date || toIsoDate(today),
+      createdAt: new Date().toISOString(),
+      note: note?.trim() || undefined
+    };
+
+    updateWorkspace((prev) => ({
+      ...prev,
+      accounts: prev.accounts.map((a) => {
+        if (a.id === fromAccountId) {
+          return { ...a, balance: Math.max(0, Number((a.balance - cleanAmount).toFixed(3))) };
+        }
+        if (a.id === toAccountId) {
+          return { ...a, balance: Number((a.balance + cleanAmount).toFixed(3)) };
+        }
+        return a;
+      }),
+      transfers: [transfer, ...(prev.transfers ?? [])]
+    }));
+    notify(`Transferred to ${toAcc.name}`);
+    return true;
+  };
+
+  const handleDeleteTransfer = (transferId: string) => {
+    updateWorkspace((prev) => {
+      const tr = (prev.transfers ?? []).find((t) => t.id === transferId);
+      if (!tr) return prev;
+      return {
+        ...prev,
+        accounts: prev.accounts.map((a) => {
+          if (a.id === tr.fromAccountId) {
+            return { ...a, balance: Number((a.balance + tr.amount).toFixed(3)) };
+          }
+          if (a.id === tr.toAccountId) {
+            return { ...a, balance: Math.max(0, Number((a.balance - tr.amount).toFixed(3))) };
+          }
+          return a;
+        }),
+        transfers: (prev.transfers ?? []).filter((t) => t.id !== transferId)
+      };
+    });
+    notify('Transfer reversed');
+  };
+
+  const handleSaveCard = (card: CreditCardItem) => {
+    updateWorkspace((prev) => {
+      const existing = prev.cards.find((c) => c.id === card.id);
+      let cardEvents = prev.cardEvents ?? [];
+      if (!existing && card.balance > 0) {
+        cardEvents = [
+          {
+            id: newId('cev'),
+            cardId: card.id,
+            source: 'opening',
+            title: 'Opening Bill Balance',
+            subtitle: card.issuer,
+            delta: Number(card.balance.toFixed(3)),
+            date: toIsoDate(today),
+            createdAt: new Date().toISOString(),
+            balanceAfter: Number(card.balance.toFixed(3))
+          },
+          ...cardEvents
+        ];
+      } else if (existing && Math.abs(card.balance - existing.balance) > 0.0001) {
+        const diff = Number((card.balance - existing.balance).toFixed(3));
+        cardEvents = [
+          {
+            id: newId('cev'),
+            cardId: card.id,
+            source: 'adjustment',
+            title: 'Bill Balance Adjustment',
+            subtitle: 'Manual edit',
+            delta: diff,
+            date: toIsoDate(today),
+            createdAt: new Date().toISOString(),
+            balanceAfter: Number(card.balance.toFixed(3))
+          },
+          ...cardEvents
+        ];
+      }
+      return {
+        ...prev,
+        cards: upsertById(prev.cards, card),
+        cardEvents
+      };
+    });
+    notify(`Saved ${card.name}`);
+  };
+
+  const handleDeleteCard = (id: string) => {
+    updateWorkspace((prev) => ({
+      ...prev,
+      cards: prev.cards.filter((c) => c.id !== id),
+      cardEvents: (prev.cardEvents ?? []).filter((e) => e.cardId !== id)
+    }));
+    notify('Card deleted');
+  };
+
+  const handlePayCard = (cardId: string, amount: number, accountId?: string) => {
+    updateWorkspace((prev) => {
+      const card = prev.cards.find((c) => c.id === cardId);
+      const fromAcc = accountId ? prev.accounts.find((a) => a.id === accountId) : undefined;
+      const changed = applyAccountChange(
+        prev.accounts,
+        prev.accountEvents ?? [],
+        accountId,
+        -amount,
+        {
+          source: 'card',
+          sourceId: cardId,
+          title: `Card Payment · ${card?.name ?? 'Credit Card'}`,
+          subtitle: card?.issuer ?? 'Credit Card'
+        }
+      );
+
+      let cardEvents = prev.cardEvents ?? [];
+      const nextCards = prev.cards.map((c) => {
+        if (c.id !== cardId) return c;
+        const nextBal = Math.max(0, Number((c.balance - amount).toFixed(3)));
+        const actualDelta = Number((nextBal - c.balance).toFixed(3));
+        if (actualDelta !== 0) {
+          const cev: CardEvent = {
+            id: newId('cev'),
+            cardId,
+            source: 'payment',
+            title: 'Bill Payment',
+            subtitle: fromAcc ? `Paid via ${fromAcc.name}` : 'Card balance updated',
+            delta: actualDelta,
+            date: toIsoDate(today),
+            createdAt: new Date().toISOString(),
+            balanceAfter: nextBal
+          };
+          cardEvents = [cev, ...cardEvents];
+        }
+        return { ...c, balance: nextBal };
+      });
+
+      return {
+        ...prev,
+        accounts: changed.accounts,
+        accountEvents: changed.accountEvents,
+        cardEvents,
+        cards: nextCards
+      };
+    });
+    notify('Card payment recorded');
   };
 
   const handleSaveIou = (item: LentBorrowedItem, syncAccountNow: boolean) => {
     updateWorkspace((prev) => {
       const existing = prev.ious.find((i) => i.id === item.id);
       let accounts = prev.accounts;
+      let accountEvents = prev.accountEvents ?? [];
       let nextItem: LentBorrowedItem = {
         ...item,
         syncedAccountId: undefined,
@@ -308,13 +552,27 @@ export function App() {
 
       if (existing?.syncedAccountId && typeof existing.syncedDelta === 'number') {
         if (!syncAccountNow || !item.linkedAccountId) {
-          accounts = applyAccountDelta(accounts, existing.syncedAccountId, -existing.syncedDelta);
+          const rev = applyAccountChange(accounts, accountEvents, existing.syncedAccountId, -existing.syncedDelta, {
+            source: 'iou',
+            sourceId: item.id,
+            title: `Unsynced IOU · ${item.person}`,
+            subtitle: item.direction === 'lent' ? 'Money lent' : 'Borrowed'
+          });
+          accounts = rev.accounts;
+          accountEvents = rev.accountEvents;
         } else if (
           existing.syncedAccountId !== item.linkedAccountId ||
           existing.direction !== item.direction ||
           existing.originalAmount !== item.originalAmount
         ) {
-          accounts = applyAccountDelta(accounts, existing.syncedAccountId, -existing.syncedDelta);
+          const rev = applyAccountChange(accounts, accountEvents, existing.syncedAccountId, -existing.syncedDelta, {
+            source: 'iou',
+            sourceId: item.id,
+            title: `Updated IOU · ${item.person}`,
+            subtitle: 'Reversed previous account sync'
+          });
+          accounts = rev.accounts;
+          accountEvents = rev.accountEvents;
           const baseAmt =
             existing.originalAmount === item.originalAmount
               ? Math.abs(existing.syncedDelta)
@@ -323,7 +581,14 @@ export function App() {
                   Math.abs(existing.syncedDelta) + (item.originalAmount - existing.originalAmount)
                 );
           const nextDelta = (item.direction === 'lent' ? -1 : 1) * baseAmt;
-          accounts = applyAccountDelta(accounts, item.linkedAccountId, nextDelta);
+          const applied = applyAccountChange(accounts, accountEvents, item.linkedAccountId, nextDelta, {
+            source: 'iou',
+            sourceId: item.id,
+            title: item.direction === 'lent' ? `Lent to ${item.person}` : `Borrowed from ${item.person}`,
+            subtitle: 'Lent & Borrowed'
+          });
+          accounts = applied.accounts;
+          accountEvents = applied.accountEvents;
           nextItem = {
             ...item,
             syncedAccountId: item.linkedAccountId,
@@ -340,7 +605,14 @@ export function App() {
         const syncAmt = item.balance > 0 ? item.balance : item.originalAmount;
         if (syncAmt > 0) {
           const nextDelta = (item.direction === 'lent' ? -1 : 1) * syncAmt;
-          accounts = applyAccountDelta(accounts, item.linkedAccountId, nextDelta);
+          const applied = applyAccountChange(accounts, accountEvents, item.linkedAccountId, nextDelta, {
+            source: 'iou',
+            sourceId: item.id,
+            title: item.direction === 'lent' ? `Lent to ${item.person}` : `Borrowed from ${item.person}`,
+            subtitle: 'Lent & Borrowed'
+          });
+          accounts = applied.accounts;
+          accountEvents = applied.accountEvents;
           nextItem = {
             ...item,
             syncedAccountId: item.linkedAccountId,
@@ -352,6 +624,7 @@ export function App() {
       return {
         ...prev,
         accounts,
+        accountEvents,
         ious: upsertById(prev.ious, nextItem)
       };
     });
@@ -366,11 +639,24 @@ export function App() {
         typeof existing.syncedDelta === 'number' &&
         !existing.settled &&
         existing.balance === existing.originalAmount;
+      const changed = shouldReverse
+        ? applyAccountChange(
+            prev.accounts,
+            prev.accountEvents ?? [],
+            existing.syncedAccountId,
+            -existing.syncedDelta!,
+            {
+              source: 'iou',
+              sourceId: id,
+              title: `Removed IOU · ${existing.person}`,
+              subtitle: 'Reversed account sync'
+            }
+          )
+        : { accounts: prev.accounts, accountEvents: prev.accountEvents ?? [] };
       return {
         ...prev,
-        accounts: shouldReverse
-          ? applyAccountDelta(prev.accounts, existing.syncedAccountId, -existing.syncedDelta!)
-          : prev.accounts,
+        accounts: changed.accounts,
+        accountEvents: changed.accountEvents,
         ious: prev.ious.filter((i) => i.id !== id)
       };
     });
@@ -387,9 +673,26 @@ export function App() {
       message = target.settled
         ? `Reopened ${target.person}`
         : `Marked ${target.person} as settled`;
+      const changed = applyAccountChange(
+        prev.accounts,
+        prev.accountEvents ?? [],
+        target.linkedAccountId,
+        bankDelta,
+        {
+          source: 'iou',
+          sourceId: id,
+          title: target.settled
+            ? `Reopened IOU · ${target.person}`
+            : target.direction === 'lent'
+            ? `Settled Lent · ${target.person}`
+            : `Repaid Borrowed · ${target.person}`,
+          subtitle: 'Lent & Borrowed'
+        }
+      );
       return {
         ...prev,
-        accounts: applyAccountDelta(prev.accounts, target.linkedAccountId, bankDelta),
+        accounts: changed.accounts,
+        accountEvents: changed.accountEvents,
         ious: prev.ious.map((i) => (i.id === id ? { ...i, settled: !i.settled } : i))
       };
     });
@@ -402,10 +705,26 @@ export function App() {
       if (!target) return prev;
       const applied = Math.min(target.balance, amount);
       const bankDelta = target.direction === 'lent' ? applied : -applied;
+      const changed = applyAccountChange(
+        prev.accounts,
+        prev.accountEvents ?? [],
+        accountId,
+        bankDelta,
+        {
+          source: 'iou',
+          sourceId: id,
+          title:
+            target.direction === 'lent'
+              ? `Received from ${target.person}`
+              : `Paid ${target.person}`,
+          subtitle: 'Partial IOU payment'
+        }
+      );
 
       return {
         ...prev,
-        accounts: applyAccountDelta(prev.accounts, accountId, bankDelta),
+        accounts: changed.accounts,
+        accountEvents: changed.accountEvents,
         ious: prev.ious.map((i) => {
           if (i.id !== id) return i;
           const nextBal = Math.max(0, Number((i.balance - applied).toFixed(3)));
@@ -429,19 +748,32 @@ export function App() {
 
     updateWorkspace((prev) => {
       let nextAccounts = prev.accounts;
+      let nextEvents = prev.accountEvents ?? [];
       if (ev.linkedAccountId) {
         const bankDelta = (ev.isReceivable ? 1 : -1) * ev.amount * direction;
-        nextAccounts = prev.accounts.map((a) =>
-          a.id === ev.linkedAccountId
-            ? { ...a, balance: Math.max(0, Number((a.balance + bankDelta).toFixed(3))) }
-            : a
+        const changed = applyAccountChange(
+          prev.accounts,
+          nextEvents,
+          ev.linkedAccountId,
+          bankDelta,
+          {
+            source: ev.sourceType,
+            sourceId: ev.sourceId,
+            title: ev.isPaid ? `Unmarked · ${ev.title}` : ev.title,
+            subtitle: ev.isPaid
+              ? `Reverted ${ev.categoryLabel}`
+              : `${ev.categoryLabel} ${ev.isReceivable ? 'settled' : 'paid'}`
+          }
         );
+        nextAccounts = changed.accounts;
+        nextEvents = changed.accountEvents;
       }
 
       if (ev.sourceType === 'loan') {
         return {
           ...prev,
           accounts: nextAccounts,
+          accountEvents: nextEvents,
           loans: prev.loans.map((l) => {
             if (l.id !== ev.sourceId) return l;
             const has = l.paidPeriods.includes(monthKey);
@@ -461,26 +793,52 @@ export function App() {
         };
       }
       if (ev.sourceType === 'card') {
+        let nextCardEvents = prev.cardEvents ?? [];
+        const nextCards = prev.cards.map((c) => {
+          if (c.id !== ev.sourceId) return c;
+          const has = c.paidPeriods.includes(monthKey);
+          const nextBal = Math.max(0, Number((c.balance - ev.amount * direction).toFixed(3)));
+          const actualDelta = Number((nextBal - c.balance).toFixed(3));
+          if (actualDelta !== 0) {
+            const accName = ev.linkedAccountId
+              ? prev.accounts.find((a) => a.id === ev.linkedAccountId)?.name
+              : undefined;
+            nextCardEvents = [
+              {
+                id: newId('cev'),
+                cardId: c.id,
+                source: 'due_paid',
+                title: ev.isPaid ? 'Unmarked Min Due' : 'Min Due Paid',
+                subtitle: accName ? `Via ${accName}` : 'Monthly due',
+                delta: actualDelta,
+                date: toIsoDate(today),
+                createdAt: new Date().toISOString(),
+                balanceAfter: nextBal
+              },
+              ...nextCardEvents
+            ];
+          }
+          return {
+            ...c,
+            balance: nextBal,
+            paidPeriods: has
+              ? c.paidPeriods.filter((p) => p !== monthKey)
+              : [...c.paidPeriods, monthKey]
+          };
+        });
         return {
           ...prev,
           accounts: nextAccounts,
-          cards: prev.cards.map((c) => {
-            if (c.id !== ev.sourceId) return c;
-            const has = c.paidPeriods.includes(monthKey);
-            return {
-              ...c,
-              balance: Math.max(0, Number((c.balance - ev.amount * direction).toFixed(3))),
-              paidPeriods: has
-                ? c.paidPeriods.filter((p) => p !== monthKey)
-                : [...c.paidPeriods, monthKey]
-            };
-          })
+          accountEvents: nextEvents,
+          cardEvents: nextCardEvents,
+          cards: nextCards
         };
       }
       if (ev.sourceType === 'chitty') {
         return {
           ...prev,
           accounts: nextAccounts,
+          accountEvents: nextEvents,
           chitties: prev.chitties.map((ch) => {
             if (ch.id !== ev.sourceId) return ch;
             const has = ch.paidPeriods.includes(monthKey);
@@ -500,6 +858,7 @@ export function App() {
         return {
           ...prev,
           accounts: nextAccounts,
+          accountEvents: nextEvents,
           payLaters: prev.payLaters.map((p) =>
             p.id === ev.sourceId ? { ...p, paid: !p.paid } : p
           )
@@ -509,6 +868,7 @@ export function App() {
         return {
           ...prev,
           accounts: nextAccounts,
+          accountEvents: nextEvents,
           recurringBills: (prev.recurringBills ?? []).map((b) => {
             if (b.id !== ev.sourceId) return b;
             const has = b.paidPeriods.includes(monthKey);
@@ -524,6 +884,7 @@ export function App() {
       return {
         ...prev,
         accounts: nextAccounts,
+        accountEvents: nextEvents,
         ious: prev.ious.map((i) =>
           i.id === ev.sourceId ? { ...i, settled: !i.settled } : i
         )
@@ -684,6 +1045,10 @@ export function App() {
               currency={currency}
               today={today}
               onNavigate={setActiveView}
+              onOpenTransfer={() => {
+                setAccountsInitialAction('transfer');
+                setActiveView('accounts');
+              }}
               onToggleDuePaid={handleToggleDuePaid}
               onSaveTransaction={handleSaveTransaction}
             />
@@ -742,17 +1107,13 @@ export function App() {
               ws={ws}
               currency={currency}
               today={today}
-              onSaveAccount={(acc: BankAccount) => {
-                updateWorkspace((prev) => ({ ...prev, accounts: upsertById(prev.accounts, acc) }));
-                notify(`Saved ${acc.name}`);
-              }}
-              onDeleteAccount={(id: string) => {
-                updateWorkspace((prev) => ({
-                  ...prev,
-                  accounts: prev.accounts.filter((a) => a.id !== id)
-                }));
-                notify('Account removed');
-              }}
+              initialAction={accountsInitialAction}
+              onClearInitialAction={() => setAccountsInitialAction(null)}
+              onSaveAccount={handleSaveAccount}
+              onDeleteAccount={handleDeleteAccount}
+              onTransferBalance={handleTransferBalance}
+              onDeleteTransfer={handleDeleteTransfer}
+              onDeleteTransaction={handleDeleteTransaction}
             />
           )}
 
@@ -805,17 +1166,9 @@ export function App() {
             <CardsScreen
               ws={ws}
               currency={currency}
-              onSaveCard={(card: CreditCardItem) => {
-                updateWorkspace((prev) => ({ ...prev, cards: upsertById(prev.cards, card) }));
-                notify(`Saved ${card.name}`);
-              }}
-              onDeleteCard={(id: string) => {
-                updateWorkspace((prev) => ({
-                  ...prev,
-                  cards: prev.cards.filter((c) => c.id !== id)
-                }));
-                notify('Card deleted');
-              }}
+              today={today}
+              onSaveCard={handleSaveCard}
+              onDeleteCard={handleDeleteCard}
               onPayCard={handlePayCard}
             />
           )}
@@ -861,19 +1214,28 @@ export function App() {
                 const pl = ws.payLaters.find((p) => p.id === id);
                 if (!pl) return;
                 const dir = pl.paid ? -1 : 1;
-                updateWorkspace((prev) => ({
-                  ...prev,
-                  accounts: pl.linkedAccountId
-                    ? prev.accounts.map((a) =>
-                        a.id === pl.linkedAccountId
-                          ? { ...a, balance: Math.max(0, Number((a.balance - pl.amount * dir).toFixed(3))) }
-                          : a
-                      )
-                    : prev.accounts,
-                  payLaters: prev.payLaters.map((p) =>
-                    p.id === id ? { ...p, paid: !p.paid } : p
-                  )
-                }));
+                updateWorkspace((prev) => {
+                  const changed = applyAccountChange(
+                    prev.accounts,
+                    prev.accountEvents ?? [],
+                    pl.linkedAccountId,
+                    -pl.amount * dir,
+                    {
+                      source: 'paylater',
+                      sourceId: id,
+                      title: pl.paid ? `Unmarked · ${pl.title}` : pl.title,
+                      subtitle: pl.paid ? 'Reverted Pay Later' : pl.provider
+                    }
+                  );
+                  return {
+                    ...prev,
+                    accounts: changed.accounts,
+                    accountEvents: changed.accountEvents,
+                    payLaters: prev.payLaters.map((p) =>
+                      p.id === id ? { ...p, paid: !p.paid } : p
+                    )
+                  };
+                });
               }}
               onSaveBill={(bill: RecurringBillItem) => {
                 updateWorkspace((prev) => ({
@@ -895,26 +1257,35 @@ export function App() {
                 const monthKey = getMonthKey(today.getFullYear(), today.getMonth());
                 const wasPaid = bill.paidPeriods.includes(monthKey);
                 const dir = wasPaid ? -1 : 1;
-                updateWorkspace((prev) => ({
-                  ...prev,
-                  accounts: bill.linkedAccountId
-                    ? prev.accounts.map((a) =>
-                        a.id === bill.linkedAccountId
-                          ? { ...a, balance: Math.max(0, Number((a.balance - bill.amount * dir).toFixed(3))) }
-                          : a
-                      )
-                    : prev.accounts,
-                  recurringBills: (prev.recurringBills ?? []).map((b) =>
-                    b.id === id
-                      ? {
-                          ...b,
-                          paidPeriods: wasPaid
-                            ? b.paidPeriods.filter((p) => p !== monthKey)
-                            : [...b.paidPeriods, monthKey]
-                        }
-                      : b
-                  )
-                }));
+                updateWorkspace((prev) => {
+                  const changed = applyAccountChange(
+                    prev.accounts,
+                    prev.accountEvents ?? [],
+                    bill.linkedAccountId,
+                    -bill.amount * dir,
+                    {
+                      source: 'bill',
+                      sourceId: id,
+                      title: wasPaid ? `Unmarked · ${bill.title}` : bill.title,
+                      subtitle: wasPaid ? `Reverted ${bill.category}` : `${bill.category} paid`
+                    }
+                  );
+                  return {
+                    ...prev,
+                    accounts: changed.accounts,
+                    accountEvents: changed.accountEvents,
+                    recurringBills: (prev.recurringBills ?? []).map((b) =>
+                      b.id === id
+                        ? {
+                            ...b,
+                            paidPeriods: wasPaid
+                              ? b.paidPeriods.filter((p) => p !== monthKey)
+                              : [...b.paidPeriods, monthKey]
+                          }
+                        : b
+                    )
+                  };
+                });
               }}
             />
           )}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, Building2, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, Plus, Target } from 'lucide-react';
+import { ArrowLeftRight, ArrowRight, Building2, CheckCircle2, AlertTriangle, ChevronDown, ChevronUp, Plus, Target } from 'lucide-react';
 import type { ActiveView, CurrencyCode, ExpenseCategory, TransactionItem, WorkspaceData } from '../types';
 import {
   computeWorkspaceSummary,
@@ -18,9 +18,10 @@ export const DashboardScreen: React.FC<{
   currency: CurrencyCode;
   today: Date;
   onNavigate: (view: ActiveView) => void;
+  onOpenTransfer?: () => void;
   onToggleDuePaid: (event: DueEvent) => void;
   onSaveTransaction: (tx: TransactionItem) => void;
-}> = ({ ws, currency, today, onNavigate, onToggleDuePaid, onSaveTransaction }) => {
+}> = ({ ws, currency, today, onNavigate, onOpenTransfer, onToggleDuePaid, onSaveTransaction }) => {
   const [showAllDues, setShowAllDues] = useState(false);
   const [quickOpen, setQuickOpen] = useState(false);
   const [quickCat, setQuickCat] = useState<ExpenseCategory>('Tea & Coffee');
@@ -308,14 +309,30 @@ export const DashboardScreen: React.FC<{
             <Building2 size={15} style={{ color: 'var(--accent-bright)' }} />
             <span className="text-xs font-bold">Bank Accounts ({ws.accounts.length})</span>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('accounts')}
-            className="text-[11px] font-semibold cursor-pointer"
-            style={{ color: 'var(--accent-bright)' }}
-          >
-            Manage →
-          </button>
+          <div className="flex items-center gap-2.5">
+            {ws.accounts.length >= 2 && onOpenTransfer && (
+              <button
+                type="button"
+                onClick={onOpenTransfer}
+                className="text-[11px] font-bold flex items-center gap-1 px-2 py-0.5 rounded-full border cursor-pointer"
+                style={{
+                  background: 'var(--surface-2)',
+                  borderColor: 'var(--border-strong)',
+                  color: 'var(--accent-bright)'
+                }}
+              >
+                <ArrowLeftRight size={11} /> Transfer
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigate('accounts')}
+              className="text-[11px] font-semibold cursor-pointer"
+              style={{ color: 'var(--accent-bright)' }}
+            >
+              Manage →
+            </button>
+          </div>
         </div>
 
         {ws.accounts.length === 0 ? (
@@ -361,8 +378,18 @@ export const DashboardScreen: React.FC<{
               ))}
             </div>
             {hasShortfall && (
-              <div className="text-[11px] font-medium" style={{ color: 'var(--warn)' }}>
-                Tip: Transfer funds to cover linked EMIs before auto-debit dates.
+              <div className="flex items-center justify-between gap-2 text-[11px] font-medium" style={{ color: 'var(--warn)' }}>
+                <span>Tip: Transfer funds to cover linked EMIs before auto-debit dates.</span>
+                {ws.accounts.length >= 2 && onOpenTransfer && (
+                  <button
+                    type="button"
+                    onClick={onOpenTransfer}
+                    className="font-bold underline shrink-0 cursor-pointer"
+                    style={{ color: 'var(--accent-bright)' }}
+                  >
+                    Transfer now
+                  </button>
+                )}
               </div>
             )}
           </div>

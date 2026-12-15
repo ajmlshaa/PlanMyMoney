@@ -4,6 +4,9 @@ import { getMonthKey, toIsoDate } from '../utils/format';
 export function createEmptyWorkspace(): WorkspaceData {
   return {
     accounts: [],
+    transfers: [],
+    accountEvents: [],
+    cardEvents: [],
     loans: [],
     cards: [],
     chitties: [],
@@ -73,6 +76,19 @@ export function createSampleAppState(today = new Date()): AppState {
         color: '#38BDF8'
       }
     ],
+    transfers: [
+      {
+        id: 'tr_inr_sample',
+        fromAccountId: 'acc_sbi_nre',
+        toAccountId: 'acc_hdfc',
+        amount: 10000,
+        date: dayDate(-3),
+        createdAt: new Date(today.getTime() - 3 * 86400_000).toISOString(),
+        note: 'Monthly expense buffer'
+      }
+    ],
+    accountEvents: [],
+    cardEvents: [],
     loans: [
       {
         id: 'loan_car',
@@ -319,6 +335,19 @@ export function createSampleAppState(today = new Date()): AppState {
         color: '#38BDF8'
       }
     ],
+    transfers: [
+      {
+        id: 'tr_bhd_sample',
+        fromAccountId: 'acc_nbb',
+        toAccountId: 'acc_bbk',
+        amount: 100,
+        date: dayDate(-2),
+        createdAt: new Date(today.getTime() - 2 * 86400_000).toISOString(),
+        note: 'Savings transfer'
+      }
+    ],
+    accountEvents: [],
+    cardEvents: [],
     loans: [
       {
         id: 'bhd_auto',

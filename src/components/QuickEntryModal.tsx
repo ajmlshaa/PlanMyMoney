@@ -101,6 +101,7 @@ export const QuickEntryModal: React.FC<{
       title: title.trim() || category,
       amount: num,
       date,
+      createdAt: editing?.createdAt ?? new Date().toISOString(),
       paymentMethod: finalMethod,
       accountId: finalMethod === 'bank' && accountId ? accountId : undefined,
       cardId: finalMethod === 'card' && cardId ? cardId : undefined,

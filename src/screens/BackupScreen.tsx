@@ -33,6 +33,15 @@ function buildReadableSummary(state: AppState): string {
       lines.push('Bank Accounts:');
       ws.accounts.forEach((a) => lines.push(`  - ${a.name}: ${formatMoney(a.balance, cur)}`));
     }
+    if ((ws.transfers ?? []).length > 0) {
+      const accMap = new Map(ws.accounts.map((a) => [a.id, a.name]));
+      lines.push(`Self Transfers (${ws.transfers.length}):`);
+      ws.transfers.forEach((tr) => {
+        const from = accMap.get(tr.fromAccountId) ?? 'Account';
+        const to = accMap.get(tr.toAccountId) ?? 'Account';
+        lines.push(`  - ${tr.date}: ${from} -> ${to}: ${formatMoney(tr.amount, cur)}${tr.note ? ` (${tr.note})` : ''}`);
+      });
+    }
     if (ws.loans.length > 0) {
       lines.push('Loans & EMIs:');
       ws.loans.forEach((l) =>
@@ -82,6 +91,22 @@ function buildCsvExport(state: AppState): string {
           esc(tx.date),
           esc(tx.amount),
           esc(tx.notes ?? '')
+        ].join(',')
+      );
+    });
+    const accMap = new Map(ws.accounts.map((a) => [a.id, a.name]));
+    (ws.transfers ?? []).forEach((tr) => {
+      const from = accMap.get(tr.fromAccountId) ?? 'Account';
+      const to = accMap.get(tr.toAccountId) ?? 'Account';
+      rows.push(
+        [
+          esc(cur),
+          esc('Self Transfer'),
+          esc(`${from} -> ${to}`),
+          esc('Transfer'),
+          esc(tr.date),
+          esc(tr.amount),
+          esc(tr.note ?? '')
         ].join(',')
       );
     });
